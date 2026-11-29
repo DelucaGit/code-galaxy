@@ -22,7 +22,8 @@ const smallGalaxy: Galaxy = {
     { id: "pkg:react", folder: "pkg:react", kind: "neighbour-galaxy", alsoUses: [] },
   ],
   connections: [
-    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
+    // Not an import cycle. The import sits below a long header comment, so it is below the fold in the code view.
+    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => Element"], importLines: [{ start: 81, end: 81 }], usedExportLines: [{ start: 7, end: 10 }] },
     { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [{ start: 2, end: 2 }], usedExportLines: [{ start: 2, end: 2 }] },
     { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 2, end: 2 }] },
     { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"], importLines: [{ start: 1, end: 1 }], usedExportLines: [] },
@@ -63,9 +64,9 @@ async function launchBrowser(): Promise<Browser> {
   throw new Error(`No browser for the view smoke test: searched for an installed Chrome and Edge.\n${howToFix}`);
 }
 
-/** The small galaxy's own files, served by /source. Button.tsx has a block comment over several lines and markup in a string. */
+/** The small galaxy's own files, served by /source. main.ts is long (83 lines), so its import is below the fold. Button.tsx has a block comment over several lines and markup in a string. */
 const sourceFiles = {
-  "src/main.ts": 'import { Button } from "./components/Button";\nButton();\n',
+  "src/main.ts": `${"// A long header comment.\n".repeat(80)}import { Button } from "./components/Button";\nButton();\n`,
   "src/components/Button.tsx": [
     'import { useState } from "react";',
     'import { add } from "../lib/math";',
@@ -365,8 +366,22 @@ describe("galaxy view (smoke)", () => {
     ]);
 
     // Test stars are planets only while "Show test stars" is on.
-    await page.getByLabel("Show test stars").uncheck();
+    // Hiding the hovered test-star planet also clears its lit-up lines (the export of math.ts it uses, in blue).
+    await page.waitForTimeout(1300); // fly-in
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const point = (await planetOnScreen("src/lib/math.test.ts"))!;
+      await page.mouse.move(point.x, point.y);
+      if ((await highlightedCodeLines()).join() === "2" && (await codeBody.getAttribute("data-tone")) === "used-by") break;
+      await page.waitForTimeout(100);
+    }
+    expect(await highlightedCodeLines()).toEqual([2]);
+    // With the keyboard, so the pointer stays where the planet was.
+    const showTestStars = page.getByLabel("Show test stars");
+    await showTestStars.focus();
+    await page.keyboard.press("Space");
+    expect(await showTestStars.isChecked()).toBe(false);
     expect(await planets()).toEqual([{ id: "src/components/Button.tsx", colour: "gold" }]);
+    await expect.poll(highlightedCodeLines, slow).toEqual([]);
     await page.getByLabel("Show test stars").check();
     expect((await planets()).map((planet) => planet.id)).toContain("src/lib/math.test.ts");
 
@@ -374,8 +389,35 @@ describe("galaxy view (smoke)", () => {
     await expect.poll(() => panel.isVisible(), slow).toBe(false);
     expect(await page.getAttribute("body", "data-selected-star")).toBe("");
 
+    // A plain gold planet (no import cycle), hovered on its sphere, lights up only the import of it: line 81 of
+    // main.ts, which is below the fold, so the code scrolls to it.
     await clickStar("src/main.ts");
     await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    await expect.poll(() => codeLines.count(), slow).toBe(83);
+    const importLine = codeLines.nth(80);
+    const isInView = async () => {
+      const line = (await importLine.boundingBox())!;
+      const view = (await codeBody.boundingBox())!;
+      return line.y >= view.y && line.y + line.height <= view.y + view.height;
+    };
+    expect(await isInView()).toBe(false);
+    await page.waitForTimeout(1300); // fly-in
+    const hoverButtonPlanet = async () => {
+      await hoverUntilTip(() => planetOnScreen("src/components/Button.tsx"), "Button: () => Element");
+      await expect.poll(highlightedCodeLines, slow).toEqual([81]);
+      expect(await codeBody.getAttribute("data-tone")).toBe("uses");
+    };
+    await hoverButtonPlanet();
+    expect(await isInView()).toBe(true);
+    // Closing with the pointer still on the planet, then selecting the same star again and hovering the same
+    // planet lights its line up again.
+    await page.keyboard.press("Escape");
+    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+    await clickStar("src/main.ts");
+    await expect.poll(() => codeLines.count(), slow).toBe(83);
+    await page.waitForTimeout(1300); // fly-in
+    await hoverButtonPlanet();
+
     await panel.getByRole("button", { name: "Close" }).click();
     await expect.poll(() => panel.isVisible(), slow).toBe(false);
 
@@ -389,5 +431,5 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
     expect(foreignRequests).toEqual([]);
     await page.close();
-  }, 90_000);
+  }, 120_000);
 });

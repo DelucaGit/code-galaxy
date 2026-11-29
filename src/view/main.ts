@@ -224,10 +224,22 @@ function drawGalaxy(
   window.addEventListener("resize", fitToWindow);
   window.addEventListener("keydown", (event) => event.key === "Escape" && select(null));
 
+  /** The star and planet whose lines are lit up in the code view, as "star id -> planet id", or null. */
+  let litUp: string | null = null;
+  /** Lights up the hovered planet's lines in the selected star's code (none: clears them), when the planet changes. */
+  const lightUpCodeOf = (starId: string, planet: SolarSystemPlanet | undefined) => {
+    const key = planet ? `${starId} -> ${planet.id}` : null;
+    if (key === litUp) return;
+    litUp = key;
+    codeView.highlightLines(planet ? planetCodeLines(starId, planet, galaxy.connections) : [], planet?.direction);
+  };
+
   /** Opens the solar system and side panel for a star, or returns to the overview (null). */
   function select(star: GraphStar | null): void {
     if (star && star.id === selection.star?.id) return;
     selection.clear();
+    // The code view starts without lit-up lines, so the next hover lights them up again, even for the same planet.
+    litUp = null;
     selection.star = star;
     if (star) {
       for (const connection of connections) {
@@ -297,15 +309,6 @@ function drawGalaxy(
   spin();
   const tip = document.getElementById("planet-tip")!;
   const ray = new THREE.Raycaster();
-  /** The star and planet whose lines are lit up in the code view, as "star id -> planet id", or null. */
-  let litUp: string | null = null;
-  /** Lights up the hovered planet's lines in the selected star's code (none: clears them), when the planet changes. */
-  const lightUpCodeOf = (starId: string, planet: SolarSystemPlanet | undefined) => {
-    const key = planet ? `${starId} -> ${planet.id}` : null;
-    if (key === litUp) return;
-    litUp = key;
-    codeView.highlightLines(planet ? planetCodeLines(starId, planet, galaxy.connections) : [], planet?.direction);
-  };
   element.addEventListener("pointerleave", () => {
     if (!selection.solarSystem || !selection.star) return;
     selection.hoveredPlanet = null;
@@ -343,7 +346,13 @@ function drawGalaxy(
     tip.style.top = `${event.clientY + 14}px`;
     tip.hidden = false;
   });
-  return { graph, refreshSolarSystem: () => selection.star && showSolarSystem(selection.star) };
+  // A rebuilt solar system has no hovered planet, so nothing stays lit up (the hovered planet may be hidden now).
+  const refreshSolarSystem = () => {
+    if (!selection.star) return;
+    showSolarSystem(selection.star);
+    lightUpCodeOf(selection.star.id, undefined);
+  };
+  return { graph, refreshSolarSystem };
 }
 
 /** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
