@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, isAbsolute, join, relative, resolve } from "node:path";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Galaxy } from "./galaxy.js";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -36,7 +36,7 @@ export async function startGalaxyServer(
     const url = new URL(request.url ?? "/", "http://localhost");
     const path = url.pathname.slice(1) || "index.html";
     if (path === "source") {
-      await serveSource(sourceFiles.get(url.searchParams.get("star") ?? ""), response);
+      await serveSource(sourceFiles.get(url.searchParams.get("star") ?? ""), codebaseRoot, response);
       return;
     }
     if (path === "galaxy.json") {
@@ -79,20 +79,32 @@ function starFiles(galaxy: Galaxy, codebaseRoot: string): Map<string, string> {
     if (star.kind === "neighbour-galaxy") continue;
     const full = resolve(root, star.id);
     // Second guard: the file must lie inside the codebase root.
-    const inside = relative(root, full);
-    if (!inside || inside.startsWith("..") || isAbsolute(inside)) continue;
+    if (!isInside(root, full)) continue;
     files.set(star.id, full);
   }
   return files;
 }
 
-async function serveSource(file: string | undefined, response: ServerResponse): Promise<void> {
-  if (!file) {
+/** True when `path` lies strictly inside `root`. A folder named like `..cache` counts as inside. */
+function isInside(root: string, path: string): boolean {
+  const inside = relative(root, path);
+  return inside !== "" && inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside);
+}
+
+async function serveSource(
+  file: string | undefined,
+  codebaseRoot: string | undefined,
+  response: ServerResponse,
+): Promise<void> {
+  if (!file || !codebaseRoot) {
     response.writeHead(404).end("Not found");
     return;
   }
   try {
-    const text = await readFile(file, "utf8");
+    // Third guard, at request time: a symlink must not lead out of the codebase root.
+    const realFile = await realpath(file);
+    if (!isInside(await realpath(codebaseRoot), realFile)) throw new Error("Outside the codebase root");
+    const text = await readFile(realFile, "utf8");
     response.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     response.end(text);
   } catch {

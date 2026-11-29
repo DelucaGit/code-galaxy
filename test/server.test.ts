@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -109,6 +109,61 @@ describe("GET /source", () => {
       await badServer.close();
       outside.cleanup();
     }
+  });
+
+  it("serves a star in a folder whose name starts with two dots", async () => {
+    const dotted = createFixtureProject({ "..cache/a.ts": "export const a = 1;\n" });
+    const dottedGalaxy: Galaxy = { ...galaxy, stars: [{ id: "..cache/a.ts", folder: "..cache", kind: "star", alsoUses: [] }] };
+    const dottedServer = await startGalaxyServer(dottedGalaxy, viewDir, { codebaseRoot: dotted.root });
+    try {
+      const response = await fetch(new URL("source?star=..cache%2Fa.ts", dottedServer.url));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("export const a = 1;\n");
+    } finally {
+      await dottedServer.close();
+      dotted.cleanup();
+    }
+  });
+
+  describe("symlinks", () => {
+    /** Links a folder: a real symlink where allowed, else a Windows junction (needs no privileges). */
+    const linkFolder = (target: string, path: string) => {
+      try {
+        symlinkSync(target, path, "dir");
+      } catch {
+        symlinkSync(target, path, "junction");
+      }
+    };
+
+    it("gives 404 for a star whose real path is outside the codebase root", async () => {
+      const outside = createFixtureProject({ "secret.ts": "export const secret = 1;\n" });
+      const linked = createFixtureProject({ "src/main.ts": "\n" });
+      linkFolder(outside.root, join(linked.root, "src/linked"));
+      const linkedGalaxy: Galaxy = { ...galaxy, stars: [{ id: "src/linked/secret.ts", folder: "src/linked", kind: "star", alsoUses: [] }] };
+      const linkedServer = await startGalaxyServer(linkedGalaxy, viewDir, { codebaseRoot: linked.root });
+      try {
+        expect((await fetch(new URL("source?star=src%2Flinked%2Fsecret.ts", linkedServer.url))).status).toBe(404);
+      } finally {
+        await linkedServer.close();
+        linked.cleanup();
+        outside.cleanup();
+      }
+    });
+
+    it("serves a star through a symlink that stays inside the codebase root", async () => {
+      const linked = createFixtureProject({ "src/real/a.ts": "export const a = 1;\n" });
+      linkFolder(join(linked.root, "src/real"), join(linked.root, "src/alias"));
+      const linkedGalaxy: Galaxy = { ...galaxy, stars: [{ id: "src/alias/a.ts", folder: "src/alias", kind: "star", alsoUses: [] }] };
+      const linkedServer = await startGalaxyServer(linkedGalaxy, viewDir, { codebaseRoot: linked.root });
+      try {
+        const response = await fetch(new URL("source?star=src%2Falias%2Fa.ts", linkedServer.url));
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("export const a = 1;\n");
+      } finally {
+        await linkedServer.close();
+        linked.cleanup();
+      }
+    });
   });
 
   it("gives 404 for every star when the server has no codebase root", async () => {
