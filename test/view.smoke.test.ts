@@ -4,7 +4,7 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import type { SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
+import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 
 const smallGalaxy: Galaxy = {
   codebase: "smoke-test",
@@ -35,6 +35,8 @@ const smallGalaxy: Galaxy = {
     { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"] },
     { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [] },
     { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"] },
+    // An import cycle: math.ts and Button.tsx use each other.
+    { from: "src/lib/math.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => <b>Element</b>"] },
   ],
 };
 
@@ -102,7 +104,7 @@ describe("galaxy view (smoke)", () => {
 
     expect(await page.textContent("#title")).toBe("smoke-test");
     expect(await page.textContent("#stats")).toBe(
-      "4 stars · 1 entry point · 1 test star · 1 neighbour galaxy · 4 connections",
+      "4 stars · 1 entry point · 1 test star · 1 neighbour galaxy · 5 connections",
     );
     expect(await page.locator("#galaxy canvas").count()).toBeGreaterThan(0);
 
@@ -141,25 +143,42 @@ describe("galaxy view (smoke)", () => {
     if (skipReason) return context.skip(skipReason);
     const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
     const errors: string[] = [];
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(server.url);
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
 
     const starOnScreen = (id: string) =>
       page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id), id);
-    const clickStar = async (id: string) => {
-      const name = id.split("/").pop()!;
+    const planets = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).planets());
+    const planetOnScreen = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetOnScreen(id), id);
+    const planetLineMidpoint = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLineMidpointOnScreen(id), id);
+    const planetTip = page.locator("#planet-tip");
+    /** Planets keep orbiting, so keep moving onto the point until the planet tooltip shows the expected text. */
+    const hoverUntilTip = async (pointOf: () => Promise<ScreenPoint | null>, expected: string) => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const point = (await pointOf())!;
+        await page.mouse.move(point.x, point.y);
+        if ((await planetTip.isVisible()) && ((await planetTip.textContent()) ?? "").includes(expected)) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error(`The planet tooltip never showed ${expected}`);
+    };
+    const clickStar = async (id: string, name = id.split("/").pop()!) => {
       // The camera may still be moving, and the library finds what is under the pointer on pointer moves,
-      // so move onto the star until it stands still and its name shows up, then click.
+      // so move onto the star until it stands still and its name (alone, not a connection's label) shows up, then click.
       for (let attempt = 0; attempt < 20; attempt++) {
         const point = (await starOnScreen(id))!;
+        const offset = attempt % 2 ? 1.5 : 0;
         await page.mouse.move(point.x - 4, point.y - 4);
-        await page.mouse.move(point.x, point.y, { steps: 4 });
+        await page.mouse.move(point.x + offset, point.y + offset, { steps: 4 });
         await page.waitForTimeout(250);
         const now = (await starOnScreen(id))!;
         const stillThere = Math.hypot(now.x - point.x, now.y - point.y) < 1;
-        if (stillThere && ((await page.textContent(".float-tooltip-kap")) ?? "").includes(name)) {
-          await page.mouse.click(point.x, point.y);
+        if (stillThere && ((await page.textContent(".float-tooltip-kap")) ?? "").trim() === name) {
+          await page.mouse.click(point.x + offset, point.y + offset);
           return;
         }
       }
@@ -169,9 +188,21 @@ describe("galaxy view (smoke)", () => {
     // Software rendering is slow, so the page can take a while to answer.
     const slow = { timeout: 10_000 };
 
+    // A neighbour galaxy shows its name on hover (clickStar waits for it), but clicking it selects nothing.
+    await clickStar("pkg:react", "react");
+    await page.waitForTimeout(500);
+    expect((await page.getAttribute("body", "data-selected-star")) ?? "").toBe("");
+    expect(await panel.isVisible()).toBe(false);
+
     await clickStar("src/components/Button.tsx");
     await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
     await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    // Planets: math.ts is used (and uses Button.tsx back, an import cycle: one gold planet), main.ts uses it.
+    // The neighbour galaxy react is never a planet.
+    expect(await planets()).toEqual([
+      { id: "src/lib/math.ts", colour: "gold" },
+      { id: "src/main.ts", colour: "blue" },
+    ]);
     const text = (await panel.textContent()) ?? "";
     for (const expected of ["src/components/Button.tsx", "star", "Button", "component", "ButtonProps", "math.ts", "add: (a: number, b: number) => number", "react", "main.ts"]) {
       expect(text).toContain(expected);
@@ -232,15 +263,31 @@ describe("galaxy view (smoke)", () => {
     }, (await page.screenshot({ clip })).toString("base64"));
     expect(brightestRed).toBeGreaterThan(200);
 
-    // Hovering a planet highlights its row.
-    const planet = await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).planetOnScreen(0));
-    await page.mouse.move(planet!.x, planet!.y);
-    await expect.poll(() => page.locator("#side-panel .chip.hl").getAttribute("data-planet"), slow).toBe("0");
-    await expect.poll(() => page.textContent("#planet-tip"), slow).toContain("<b>Element</b>");
+    // Hovering the line to a planet shows the data flow of the connection, both ways for an import cycle, as text.
+    await hoverUntilTip(() => planetLineMidpoint("src/lib/math.ts"), "add: (a: number, b: number) => number");
+    expect(await planetTip.textContent()).toContain("Button: () => <b>Element</b>");
+    expect(await planetTip.locator("b").count()).toBe(0);
 
-    // Clicking a file name flies to that star.
-    await panel.getByRole("link", { name: "math.ts" }).click();
-    await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/lib/math.ts");
+    // Clicking a planet selects that file.
+    const selectedStar = () => page.getAttribute("body", "data-selected-star");
+    for (let attempt = 0; attempt < 5 && (await selectedStar()) !== "src/lib/math.ts"; attempt++) {
+      await hoverUntilTip(() => planetOnScreen("src/lib/math.ts"), "add: (a: number, b: number) => number");
+      const point = (await planetOnScreen("src/lib/math.ts"))!;
+      await page.mouse.click(point.x, point.y);
+      // The click is handled on the next frame, which can take a while with software rendering.
+      for (let wait = 0; wait < 10 && (await selectedStar()) !== "src/lib/math.ts"; wait++) await page.waitForTimeout(200);
+    }
+    expect(await selectedStar()).toBe("src/lib/math.ts");
+    expect(await planets()).toEqual([
+      { id: "src/components/Button.tsx", colour: "gold" },
+      { id: "src/lib/math.test.ts", colour: "blue" },
+    ]);
+
+    // Test stars are planets only while "Show test stars" is on.
+    await page.getByLabel("Show test stars").uncheck();
+    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", colour: "gold" }]);
+    await page.getByLabel("Show test stars").check();
+    expect((await planets()).map((planet) => planet.id)).toContain("src/lib/math.test.ts");
 
     await page.keyboard.press("Escape");
     await expect.poll(() => panel.isVisible(), slow).toBe(false);
@@ -260,5 +307,5 @@ describe("galaxy view (smoke)", () => {
 
     expect(errors).toEqual([]);
     await page.close();
-  }, 60_000);
+  }, 90_000);
 });

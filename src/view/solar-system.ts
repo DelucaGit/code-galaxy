@@ -1,15 +1,42 @@
 import * as THREE from "three";
-import type { Planet } from "../galaxy.js";
-import { PLANET_COLOURS } from "./side-panel.js";
 
 /** Planets spread over up to this many tilted orbits. */
 const ORBITS = 3;
 
+/** "uses": a file the selected star uses (gold). "used-by": a file that uses the selected star (blue). */
+export type PlanetDirection = "uses" | "used-by";
+
+/** A planet: a file directly connected to the selected star. */
+export type SolarSystemPlanet = { id: string; direction: PlanetDirection };
+
+/**
+ * The planets of a star, from its connections: one per directly connected file that `isPlanet` accepts,
+ * files it uses first, then files that use it. A file connected both ways (an import cycle) is one planet that "uses".
+ */
+export function planetsOf(
+  starId: string,
+  connections: Array<{ from: string; to: string }>,
+  isPlanet: (id: string) => boolean,
+): SolarSystemPlanet[] {
+  const directions = new Map<string, PlanetDirection>();
+  for (const { from, to } of connections) {
+    if (from === starId && to !== starId && isPlanet(to)) directions.set(to, "uses");
+  }
+  for (const { from, to } of connections) {
+    if (to === starId && from !== starId && isPlanet(from) && !directions.has(from)) directions.set(from, "used-by");
+  }
+  return [...directions].map(([id, direction]) => ({ id, direction }));
+}
+
 export type SolarSystem = {
   /** Added to the star's own 3D object, so it follows the star. */
   group: THREE.Group;
-  /** One mesh per planet, in the star's planet order (for hover hit tests). */
-  planets: THREE.Mesh[];
+  /** Which planet (index) a ray hits, on its sphere first, otherwise on its line from the star; null for none. */
+  planetAt(ray: THREE.Raycaster): number | null;
+  /** A planet's position in the scene. */
+  planetPosition(index: number): THREE.Vector3;
+  /** The middle of the line from the star to a planet, in the scene. */
+  lineMidpoint(index: number): THREE.Vector3;
   /** Moves the planets along their orbits. */
   update(seconds: number): void;
   /** Enlarges one planet (index), or none. */
@@ -17,10 +44,14 @@ export type SolarSystem = {
   dispose(): void;
 };
 
-/** The planets of a clicked star, orbiting it on 1–3 tilted orbits with name tags, coloured by kind. */
-export function buildSolarSystem(planets: Planet[], starRadius: number): SolarSystem {
+/**
+ * The planets of a clicked star, orbiting it on 1–3 tilted orbits, each with its name tag
+ * and a line from the star, in the planet's colour.
+ */
+export function buildSolarSystem(planets: Array<{ name: string; colour: string }>, starRadius: number): SolarSystem {
   const group = new THREE.Group();
   const meshes: THREE.Mesh[] = [];
+  const lines: Array<THREE.Line<THREE.BufferGeometry>> = [];
   const innerRadius = starRadius + 9;
   const orbitCount = Math.min(ORBITS, Math.max(1, planets.length));
   const orbits = Array.from({ length: orbitCount }, (_, i) => ({ radius: innerRadius + i * 7, tilt: 0.35 + i * 0.5 }));
@@ -36,33 +67,56 @@ export function buildSolarSystem(planets: Planet[], starRadius: number): SolarSy
 
   planets.forEach((planet, index) => {
     const orbit = orbits[index % orbitCount]!;
-    const colour = PLANET_COLOURS[planet.kind];
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 16), new THREE.MeshBasicMaterial({ color: colour }));
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 16), new THREE.MeshBasicMaterial({ color: planet.colour }));
     mesh.userData = {
-      index,
       radius: orbit.radius,
       tilt: orbit.tilt,
       angle: (index / planets.length) * Math.PI * 2,
       speed: 0.25 / (1 + (index % orbitCount)),
     };
-    const tag = textSprite(planet.name, colour, 26);
+    const tag = textSprite(planet.name, planet.colour, 26);
     tag.scale.multiplyScalar(0.6);
     tag.position.set(0, 3, 0);
     mesh.add(tag);
     group.add(mesh);
     meshes.push(mesh);
+
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineBasicMaterial({ color: planet.colour, transparent: true, opacity: 0.75 }),
+    );
+    group.add(line);
+    lines.push(line);
   });
 
   const axis = new THREE.Vector3(1, 0, 0);
   const solarSystem: SolarSystem = {
     group,
-    planets: meshes,
+    planetAt(ray) {
+      const planetHit = ray.intersectObjects(meshes, false)[0];
+      if (planetHit) return meshes.indexOf(planetHit.object as THREE.Mesh);
+      const threshold = ray.params.Line.threshold;
+      ray.params.Line.threshold = 0.8;
+      const lineHit = ray.intersectObjects(lines, false)[0];
+      ray.params.Line.threshold = threshold;
+      return lineHit ? lines.indexOf(lineHit.object as THREE.Line<THREE.BufferGeometry>) : null;
+    },
+    planetPosition(index) {
+      return meshes[index]!.getWorldPosition(new THREE.Vector3());
+    },
+    lineMidpoint(index) {
+      return group.localToWorld(meshes[index]!.position.clone().multiplyScalar(0.5));
+    },
     update(seconds) {
-      for (const mesh of meshes) {
+      meshes.forEach((mesh, index) => {
         const { radius, tilt, angle, speed } = mesh.userData as { radius: number; tilt: number; angle: number; speed: number };
         const a = angle + seconds * speed;
         mesh.position.set(Math.cos(a) * radius, 0, Math.sin(a) * radius).applyAxisAngle(axis, tilt);
-      }
+        const line = lines[index]!;
+        line.geometry.attributes.position!.setXYZ(1, mesh.position.x, mesh.position.y, mesh.position.z);
+        line.geometry.attributes.position!.needsUpdate = true;
+        line.geometry.computeBoundingSphere();
+      });
     },
     highlight(index) {
       meshes.forEach((mesh, i) => mesh.scale.setScalar(i === index ? 2.2 : 1));

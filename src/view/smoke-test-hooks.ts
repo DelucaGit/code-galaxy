@@ -11,6 +11,8 @@
  * - `data-visible-stars`: how many stars the visibility toggles currently show.
  * - `data-selected-star`: the id of the clicked star, or empty.
  *
+ * The planet tooltip is `#planet-tip`: it shows the data flow while the pointer is on a planet or its line.
+ *
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
 
@@ -20,8 +22,12 @@ export type ScreenPoint = { x: number; y: number };
 export interface SmokeTestHooks {
   /** Where a star is on screen, or null when no star has that id. */
   starOnScreen(id: string): ScreenPoint | null;
-  /** Where a planet of the open solar system is on screen, or null when there is no such planet. */
-  planetOnScreen(index: number): ScreenPoint | null;
+  /** The planets of the open solar system: each planet's star id and colour ("gold" uses, "blue" used by). Empty when no star is selected. */
+  planets(): Array<{ id: string; colour: "gold" | "blue" }>;
+  /** Where a planet of the open solar system (by its star id) is on screen, or null when there is no such planet. */
+  planetOnScreen(id: string): ScreenPoint | null;
+  /** Where the middle of the line from the selected star to a planet (by its star id) is on screen, or null. */
+  planetLineMidpointOnScreen(id: string): ScreenPoint | null;
   /** Where the middle of a connection (by its index in the graph data) is on screen. */
   connectionMidpointOnScreen(index: number): ScreenPoint;
   /** Each star's position in the 3D layout, by star id. */

@@ -4,7 +4,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createSidePanel, type PanelConnection } from "./side-panel.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
-import { buildSolarSystem, textSprite, type SolarSystem } from "./solar-system.js";
+import { buildSolarSystem, planetsOf, textSprite, type SolarSystem, type SolarSystemPlanet } from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
@@ -32,7 +32,10 @@ class StarSelection {
   usesIds = new Set<string>();
   usedByIds = new Set<string>();
   solarSystem: SolarSystem | null = null;
-  tags: THREE.Sprite[] = [];
+  /** The solar system's planets, in the same order as its meshes. */
+  planets: SolarSystemPlanet[] = [];
+  /** The planet (index) under the pointer, on its sphere or its line. */
+  hoveredPlanet: number | null = null;
 
   /** "uses" for the selected star's own imports, "used-by" for imports of it. */
   directionOf(connection: GraphConnection): "uses" | "used-by" | null {
@@ -46,20 +49,21 @@ class StarSelection {
     return id === this.star?.id || this.usesIds.has(id) || this.usedByIds.has(id);
   }
 
-  clear(): void {
+  /** Removes the solar system from the scene, keeping the selected star. */
+  clearSolarSystem(): void {
     this.solarSystem?.dispose();
     this.solarSystem = null;
-    for (const tag of this.tags) {
-      tag.removeFromParent();
-      tag.material.map?.dispose();
-      tag.material.dispose();
-    }
-    this.tags = [];
+    this.planets = [];
+    this.hoveredPlanet = null;
+    const tip = document.getElementById("planet-tip");
+    if (tip) tip.hidden = true;
+  }
+
+  clear(): void {
+    this.clearSolarSystem();
     this.usesIds.clear();
     this.usedByIds.clear();
     this.star = null;
-    const tip = document.getElementById("planet-tip");
-    if (tip) tip.hidden = true;
   }
 }
 
@@ -81,26 +85,40 @@ function counted(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Shows or hides test stars and neighbour galaxies (and their connections) without restarting the layout. */
+/**
+ * Shows or hides test stars and neighbour galaxies (and their connections) without restarting the layout.
+ * `isVisible` reads the toggles; `onChange` runs after each change.
+ */
 function setUpVisibilityToggles(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
   toggles: Partial<Record<Star["kind"], HTMLInputElement>>,
+  isVisible: (star: Star) => boolean,
+  onChange: () => void,
 ): void {
   const apply = () => {
-    const isVisible = (star: GraphStar) => toggles[star.kind]?.checked ?? true;
     const endVisible = (end: string | GraphStar) => typeof end === "string" || isVisible(end);
     graph.nodeVisibility(isVisible).linkVisibility((connection) => endVisible(connection.source) && endVisible(connection.target));
     // Lets the smoke test see the result.
     document.body.dataset.visibleStars = String(graph.graphData().nodes.filter(isVisible).length);
+    onChange();
   };
   for (const toggle of Object.values(toggles)) toggle.addEventListener("change", apply);
   apply();
 }
 
-function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<GraphStar, GraphConnection> {
+/**
+ * Draws the galaxy. `isVisible` says whether a star is shown by the visibility toggles (hidden test stars are no planets).
+ * Returns the graph and `refreshSolarSystem`, which rebuilds the open solar system after the toggles change.
+ */
+function drawGalaxy(
+  element: HTMLElement,
+  galaxy: Galaxy,
+  isVisible: (star: Star) => boolean,
+): { graph: ForceGraph3DInstance<GraphStar, GraphConnection>; refreshSolarSystem: () => void } {
   const colourOf = folderColours(galaxy.stars);
   const glow = glowTexture();
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
+  const starsById = new Map(stars.map((star) => [star.id, star]));
   const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, dataFlow: c.dataFlow }));
 
   let zoomedToFit = false;
@@ -114,7 +132,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
   graph
     .backgroundColor("#02030a")
     .showNavInfo(false)
-    // The selected star has its own name tag, and its planets show their type on hover instead.
+    // The selected star has its own name tag.
     .nodeLabel((star) => (star.id === selection.star?.id ? "" : textLabel(starName(star))))
     .nodeThreeObject((star) => {
       const material = new THREE.SpriteMaterial({
@@ -164,8 +182,14 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       document.body.dataset.galaxy = "ready";
       installSmokeTestHooks(smokeTestHooks(graph, groups, selection));
     })
-    .onNodeClick((star) => select(star))
-    .onBackgroundClick(() => select(null))
+    // Planets are children of the selected star's 3D object, so the library reports a click on one as a click on
+    // the selected star, or on the background when the pointer is on a planet's line.
+    // Only stars can be selected: clicking a neighbour galaxy does nothing.
+    .onNodeClick((star) => {
+      if (selectHoveredPlanet()) return;
+      if (star.kind !== "neighbour-galaxy") select(star);
+    })
+    .onBackgroundClick(() => selectHoveredPlanet() || select(null))
     .graphData({ nodes: stars, links: connections });
   pushNeighbourGalaxiesOut(graph, connections);
 
@@ -178,10 +202,9 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
   const panelElement = document.getElementById("side-panel")!;
   const panel = createSidePanel(panelElement, {
     nameOf,
-    onNavigate: (id) => select(stars.find((star) => star.id === id) ?? null),
-    onPlanetHover: (index) => {
-      selection.solarSystem?.highlight(index);
-      panel.highlightPlanet(index);
+    onNavigate: (id) => {
+      const star = stars.find((candidate) => candidate.id === id);
+      if (star && star.kind !== "neighbour-galaxy") select(star);
     },
     onClose: () => select(null),
   });
@@ -209,21 +232,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
         if (endId(connection.source) === star.id) selection.usesIds.add(endId(connection.target));
         if (endId(connection.target) === star.id) selection.usedByIds.add(endId(connection.source));
       }
-      const solarSystem = buildSolarSystem(star.planets, (sizes.get(star.id) ?? 4) / 2);
-      const ownTag = textSprite(starName(star), "#ffffff", 30);
-      ownTag.position.set(0, -((sizes.get(star.id) ?? 4) / 2 + 4), 0);
-      solarSystem.group.add(ownTag);
-      groups.get(star.id)?.add(solarSystem.group);
-      selection.solarSystem = solarSystem;
-      for (const [ids, colour] of [[selection.usesIds, DIRECTION_COLOURS.uses], [selection.usedByIds, DIRECTION_COLOURS["used-by"]]] as const) {
-        for (const id of ids) {
-          const tag = textSprite(nameOf(id), colour, 24);
-          tag.scale.multiplyScalar(0.7);
-          tag.position.set(0, (sizes.get(id) ?? 4) / 2 + 3, 0);
-          groups.get(id)?.add(tag);
-          selection.tags.push(tag);
-        }
-      }
+      showSolarSystem(star);
       const connectionsTo = (ids: Set<string>, side: "source" | "target", other: "source" | "target"): PanelConnection[] =>
         connections
           .filter((connection) => endId(connection[other]) === star.id && ids.has(endId(connection[side])))
@@ -251,13 +260,41 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     document.body.dataset.selectedStar = star?.id ?? "";
   }
 
+  /** The selected star's planets: its directly connected own files, without neighbour galaxies or hidden test stars. */
+  function showSolarSystem(star: GraphStar): void {
+    selection.clearSolarSystem();
+    const isPlanet = (id: string) => {
+      const other = starsById.get(id);
+      return Boolean(other) && other!.kind !== "neighbour-galaxy" && isVisible(other!);
+    };
+    selection.planets = planetsOf(star.id, galaxy.connections, isPlanet);
+    const solarSystem = buildSolarSystem(
+      selection.planets.map((planet) => ({ name: nameOf(planet.id), colour: DIRECTION_COLOURS[planet.direction] })),
+      (sizes.get(star.id) ?? 4) / 2,
+    );
+    const ownTag = textSprite(starName(star), "#ffffff", 30);
+    ownTag.position.set(0, -((sizes.get(star.id) ?? 4) / 2 + 4), 0);
+    solarSystem.group.add(ownTag);
+    groups.get(star.id)?.add(solarSystem.group);
+    selection.solarSystem = solarSystem;
+  }
+
+  /** Selects the planet under the pointer, if there is one, exactly like clicking its star. */
+  function selectHoveredPlanet(): boolean {
+    const planet = selection.hoveredPlanet === null ? undefined : selection.planets[selection.hoveredPlanet];
+    const star = planet && starsById.get(planet.id);
+    if (!star) return false;
+    select(star);
+    return true;
+  }
+
   function flyTo(star: GraphStar): void {
     const distance = 75;
     const ratio = 1 + distance / Math.hypot(star.x || 1, star.y || 1, star.z || 1);
     graph.cameraPosition({ x: (star.x ?? 0) * ratio, y: (star.y ?? 0) * ratio, z: (star.z ?? 0) * ratio }, star as { x: number; y: number; z: number }, 1100);
   }
 
-  // Planets orbit; hovering one shows its type and highlights its row in the side panel.
+  // Planets orbit; hovering one, or its line from the selected star, shows the connection's data flow.
   const spin = () => {
     selection.solarSystem?.update(performance.now() / 1000);
     requestAnimationFrame(spin);
@@ -275,28 +312,26 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       -((event.clientY - bounds.top) / graph.height()) * 2 + 1,
     );
     ray.setFromCamera(pointer, graph.camera());
-    const hit = ray.intersectObjects(solarSystem.planets, false)[0];
-    const index = hit ? (hit.object.userData as { index: number }).index : null;
+    const index = solarSystem.planetAt(ray);
+    selection.hoveredPlanet = index;
     solarSystem.highlight(index);
-    panel.highlightPlanet(index, true);
-    const planet = index === null ? undefined : star.planets[index];
+    const planet = index === null ? undefined : selection.planets[index];
     if (!planet) {
       tip.hidden = true;
       return;
     }
-    const kind = document.createElement("span");
-    kind.className = "k";
-    kind.textContent = planet.kind;
-    const name = document.createElement("code");
-    name.textContent = planet.name;
-    const type = document.createElement("code");
-    type.textContent = planet.type;
-    tip.replaceChildren(name, kind, document.createElement("br"), type);
+    // The data flow of the connection(s) between the selected star and the planet: both ways for an import cycle.
+    const between = connections.filter(
+      (connection) =>
+        (endId(connection.source) === star.id && endId(connection.target) === planet.id) ||
+        (endId(connection.source) === planet.id && endId(connection.target) === star.id),
+    );
+    tip.replaceChildren(...between.map((connection) => connectionLabel(connection)));
     tip.style.left = `${event.clientX + 14}px`;
     tip.style.top = `${event.clientY + 14}px`;
     tip.hidden = false;
   });
-  return graph;
+  return { graph, refreshSolarSystem: () => selection.star && showSolarSystem(selection.star) };
 }
 
 /** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
@@ -405,9 +440,21 @@ function smokeTestHooks(
       const group = groups.get(id);
       return group ? onScreen(group) : null;
     },
-    planetOnScreen: (index) => {
-      const planet = selection.solarSystem?.planets[index];
-      return planet ? onScreen(planet) : null;
+    planets: () =>
+      selection.solarSystem
+        ? selection.planets.map((planet) => ({ id: planet.id, colour: planet.direction === "uses" ? "gold" : "blue" }))
+        : [],
+    planetOnScreen: (id) => {
+      const index = selection.planets.findIndex((planet) => planet.id === id);
+      if (!selection.solarSystem || index < 0) return null;
+      const position = selection.solarSystem.planetPosition(index);
+      return graph.graph2ScreenCoords(position.x, position.y, position.z);
+    },
+    planetLineMidpointOnScreen: (id) => {
+      const index = selection.planets.findIndex((planet) => planet.id === id);
+      if (!selection.solarSystem || index < 0) return null;
+      const position = selection.solarSystem.lineMidpoint(index);
+      return graph.graph2ScreenCoords(position.x, position.y, position.z);
     },
     connectionMidpointOnScreen: (index) => {
       const connection = graph.graphData().links[index]!;
@@ -422,11 +469,13 @@ function smokeTestHooks(
 async function start(): Promise<void> {
   const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
   showOverview(galaxy);
-  const graph = drawGalaxy(document.getElementById("galaxy")!, galaxy);
-  setUpVisibilityToggles(graph, {
+  const toggles: Partial<Record<Star["kind"], HTMLInputElement>> = {
     "test-star": document.getElementById("show-test-stars") as HTMLInputElement,
     "neighbour-galaxy": document.getElementById("show-neighbour-galaxies") as HTMLInputElement,
-  });
+  };
+  const isVisible = (star: Star) => toggles[star.kind]?.checked ?? true;
+  const { graph, refreshSolarSystem } = drawGalaxy(document.getElementById("galaxy")!, galaxy, isVisible);
+  setUpVisibilityToggles(graph, toggles, isVisible, refreshSolarSystem);
 }
 
 await start();

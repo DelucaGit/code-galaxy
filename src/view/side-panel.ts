@@ -7,8 +7,6 @@ export type PanelConnection = { id: string; kind: Star["kind"]; dataFlow: string
 export type SidePanel = {
   show(star: Star, uses: PanelConnection[], usedBy: PanelConnection[]): void;
   hide(): void;
-  /** Highlights a planet's row (index into the star's planets), or none; scrolls it into view when asked. */
-  highlightPlanet(index: number | null, scrollIntoView?: boolean): void;
 };
 
 export const PLANET_COLOURS: Record<Planet["kind"], string> = {
@@ -30,7 +28,6 @@ export function createSidePanel(
   handlers: {
     nameOf: (id: string) => string;
     onNavigate: (id: string) => void;
-    onPlanetHover: (index: number | null) => void;
     onClose: () => void;
   },
 ): SidePanel {
@@ -40,12 +37,6 @@ export function createSidePanel(
   close.setAttribute("aria-label", "Close");
   close.addEventListener("click", handlers.onClose);
   element.append(close, body);
-
-  body.addEventListener("pointerover", (event) => {
-    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-planet]");
-    handlers.onPlanetHover(row ? Number(row.dataset.planet) : null);
-  });
-  body.addEventListener("pointerleave", () => handlers.onPlanetHover(null));
 
   const connectionList = (connections: PanelConnection[]) => {
     if (connections.length === 0) return [el("div", "sub", "None")];
@@ -68,9 +59,8 @@ export function createSidePanel(
   return {
     show(star, uses, usedBy) {
       const planets = star.planets.length
-        ? star.planets.map((planet, index) => {
+        ? star.planets.map((planet) => {
             const row = el("div", "chip");
-            row.dataset.planet = String(index);
             row.style.borderLeftColor = PLANET_COLOURS[planet.kind];
             row.append(el("code", undefined, planet.name), el("span", "k", planet.kind));
             if (planet.type) row.append(el("br"), el("code", undefined, planet.type));
@@ -97,13 +87,6 @@ export function createSidePanel(
     },
     hide() {
       element.hidden = true;
-    },
-    highlightPlanet(index, scrollIntoView = false) {
-      for (const row of body.querySelectorAll<HTMLElement>("[data-planet]")) {
-        const on = index !== null && row.dataset.planet === String(index);
-        row.classList.toggle("hl", on);
-        if (on && scrollIntoView) row.scrollIntoView({ block: "nearest" });
-      }
     },
   };
 }
