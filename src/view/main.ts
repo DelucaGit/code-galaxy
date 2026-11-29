@@ -15,6 +15,12 @@ const BLOOM = 0.9;
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
 const DIRECTION_COLOURS = { uses: "#ffcf7a", "used-by": "#7ab8ff" } as const;
 
+/** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
+function withAlpha(hex: string, alpha: number): string {
+  const [r, g, b] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function directionColour(direction: "uses" | "used-by" | null): string | undefined {
   return direction ? DIRECTION_COLOURS[direction] : undefined;
 }
@@ -130,8 +136,13 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     })
     // Lines stay faint; hovering one brightens it and shows its data flow.
     // The selected star's connections are gold (uses) or blue (used by), with particles in the import's direction.
-    .linkColor((connection) => directionColour(selection.directionOf(connection)) ?? (connection === hoveredConnection ? "#c9d2ff" : "#6c78b8"))
-    .linkOpacity(0.18)
+    // The library's line opacity is one value for all lines, so each line's opacity is the alpha in its colour instead.
+    .linkColor((connection) => {
+      const colour = directionColour(selection.directionOf(connection));
+      if (colour) return withAlpha(colour, 0.95);
+      return withAlpha(connection === hoveredConnection ? "#c9d2ff" : "#6c78b8", 0.18);
+    })
+    .linkOpacity(1)
     .linkWidth((connection) => (selection.directionOf(connection) ? 0.6 : 0))
     .linkDirectionalParticles((connection) => (selection.directionOf(connection) ? 3 : 0))
     .linkDirectionalParticleColor((connection) => directionColour(selection.directionOf(connection)) ?? "#ffffff")

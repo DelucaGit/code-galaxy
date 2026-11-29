@@ -167,6 +167,23 @@ describe("galaxy view (smoke)", () => {
     const panelBox = (await panel.boundingBox())!;
     expect(star.x).toBeLessThan(panelBox.x);
 
+    // The selected star's connections light up: the gold line to math.ts is near full brightness, not faint.
+    const usesMidpoint = await page.evaluate(() =>
+      (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),
+    );
+    const clip = { x: usesMidpoint.x - 4, y: usesMidpoint.y - 4, width: 9, height: 9 };
+    const brightestRed = await page.evaluate(async (png) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      let max = 0;
+      for (let i = 0; i < pixels.length; i += 4) max = Math.max(max, pixels[i]!);
+      return max;
+    }, (await page.screenshot({ clip })).toString("base64"));
+    expect(brightestRed).toBeGreaterThan(200);
+
     // Hovering a planet highlights its row.
     const planet = await page.evaluate(() => (globalThis as unknown as { planetOnScreen: (i: number) => Point }).planetOnScreen(0));
     await page.mouse.move(planet!.x, planet!.y);
