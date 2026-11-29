@@ -31,10 +31,10 @@ const smallGalaxy: Galaxy = {
     },
   ],
   connections: [
-    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [] },
-    { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"] },
-    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [] },
-    { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"] },
+    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [], importLines: [], usedExportLines: [] },
+    { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [], usedExportLines: [] },
+    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [], importLines: [], usedExportLines: [] },
+    { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"], importLines: [], usedExportLines: [] },
   ],
 };
 
