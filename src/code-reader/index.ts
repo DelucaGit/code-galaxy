@@ -1,11 +1,11 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
-import type { Connection, Galaxy, Star, StarKind } from "../galaxy.js";
+import { NEIGHBOUR_GALAXY_PREFIX, type Connection, type Galaxy, type Star, type StarKind } from "../galaxy.js";
 import { formatImportedName, type ImportedName } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule, readGalaxignore, type Galaxignore } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
-import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
+import { hiddenPackageRule, packageNameOf } from "./neighbour-galaxies.js";
 import { planetsOf } from "./planets.js";
 import { starKindRule } from "./star-kind.js";
 

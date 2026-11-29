@@ -1,4 +1,5 @@
 import type { Planet, Star } from "../galaxy.js";
+import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 /** One connection as the side panel lists it: the star at the other end and the names that flow across. */
 export type PanelConnection = { id: string; kind: Star["kind"]; names: string[] };
@@ -18,13 +19,6 @@ export const PLANET_COLOURS: Record<Planet["kind"], string> = {
   variable: "#d0d4e8",
   enum: "#ffe17a",
   import: "#b49cff",
-};
-
-const KIND_TEXT: Record<Star["kind"], string> = {
-  star: "star",
-  "entry-point": "entry point",
-  "test-star": "test star",
-  "neighbour-galaxy": "neighbour galaxy",
 };
 
 /**
@@ -57,15 +51,15 @@ export function createSidePanel(
     if (connections.length === 0) return [el("div", "sub", "None")];
     return connections.map((connection) => {
       const item = el("div", "item");
-      const link = el("a", "nav", handlers.nameOf(connection.id));
-      link.href = "#";
-      link.title = connection.id;
-      link.dataset.id = connection.id;
-      link.addEventListener("click", (event) => {
+      const anchor = el("a", "nav", handlers.nameOf(connection.id));
+      anchor.href = "#";
+      anchor.title = connection.id;
+      anchor.dataset.id = connection.id;
+      anchor.addEventListener("click", (event) => {
         event.preventDefault();
         handlers.onNavigate(connection.id);
       });
-      item.append(link, " ", el("span", "sub", KIND_TEXT[connection.kind]));
+      item.append(anchor, " ", el("span", "sub", STAR_KIND_STYLE[connection.kind].label));
       for (const name of connection.names) item.append(el("br"), el("code", undefined, name));
       return item;
     });
@@ -87,7 +81,7 @@ export function createSidePanel(
       body.replaceChildren(
         el("h2", undefined, handlers.nameOf(star.id)),
         el("div", "sub path", isNeighbourGalaxy ? "package" : star.id),
-        el("span", "tag", KIND_TEXT[star.kind]),
+        el("span", "tag", STAR_KIND_STYLE[star.kind].label),
         el("h3", undefined, isNeighbourGalaxy ? "Used from it" : "Planets"),
         ...planets,
         el("h3", undefined, "Uses"),
