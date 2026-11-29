@@ -4,20 +4,46 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import type { Galaxy, Star } from "../galaxy.js";
 
 type StarNode = Star & { x?: number; y?: number; z?: number };
-type ConnectionLink = { source: string; target: string; names: string[] };
+/** The library replaces source and target ids with the star objects once the layout starts. */
+type ConnectionLink = { source: string | StarNode; target: string | StarNode; names: string[] };
 
 const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
-showStats(galaxy);
-drawGalaxy(document.getElementById("galaxy")!, galaxy);
+showOverview(galaxy);
+const graph = drawGalaxy(document.getElementById("galaxy")!, galaxy);
+setUpTestStarToggle(graph, document.getElementById("show-test-stars") as HTMLInputElement);
 
-function showStats(galaxy: Galaxy): void {
+/** Project name and how big the galaxy is. */
+function showOverview(galaxy: Galaxy): void {
   document.title = `${galaxy.project} · Code Galaxy`;
   document.getElementById("title")!.textContent = galaxy.project;
-  document.getElementById("stats")!.textContent =
-    `${galaxy.stars.length} stars · ${galaxy.connections.length} connections`;
+  const count = (kind: Star["kind"]) => galaxy.stars.filter((star) => star.kind === kind).length;
+  document.getElementById("stats")!.textContent = [
+    counted(galaxy.stars.length, "star", "stars"),
+    counted(count("entry-point"), "entry point", "entry points"),
+    counted(count("test-star"), "test star", "test stars"),
+    counted(galaxy.connections.length, "connection", "connections"),
+  ].join(" · ");
 }
 
-function drawGalaxy(element: HTMLElement, galaxy: Galaxy): void {
+function counted(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Shows or hides test stars (and their connections) without restarting the layout. */
+function setUpTestStarToggle(graph: ForceGraph3DInstance<StarNode, ConnectionLink>, toggle: HTMLInputElement): void {
+  const apply = () => {
+    const showTestStars = toggle.checked;
+    const isVisible = (star: StarNode) => showTestStars || star.kind !== "test-star";
+    const endVisible = (end: string | StarNode) => typeof end === "string" || isVisible(end);
+    graph.nodeVisibility(isVisible).linkVisibility((link) => endVisible(link.source) && endVisible(link.target));
+    // Lets the smoke test see the result.
+    document.body.dataset.visibleStars = String(graph.graphData().nodes.filter(isVisible).length);
+  };
+  toggle.addEventListener("change", apply);
+  apply();
+}
+
+function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<StarNode, ConnectionLink> {
   const colourOf = folderColours(galaxy.stars);
   const glow = glowTexture();
   const nodes: StarNode[] = galaxy.stars.map((star) => ({ ...star }));
@@ -33,13 +59,13 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): void {
     .nodeThreeObject((star) => {
       const material = new THREE.SpriteMaterial({
         map: glow,
-        color: colourOf(star),
+        color: starColour(star, colourOf),
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       const sprite = new THREE.Sprite(material);
-      const size = (2 + Math.min(6, star.planets.length)) * 1.3;
+      const size = (2 + Math.min(6, star.planets.length)) * 1.3 * starSize(star.kind);
       sprite.scale.set(size, size, 1);
       return sprite;
     })
@@ -60,6 +86,21 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): void {
   graph.postProcessingComposer().addPass(bloom);
   graph.scene().add(starrySky());
   window.addEventListener("resize", () => graph.width(window.innerWidth).height(window.innerHeight));
+  return graph;
+}
+
+/** Entry points are larger, test stars smaller than ordinary stars. */
+function starSize(kind: Star["kind"]): number {
+  if (kind === "entry-point") return 1.9;
+  if (kind === "test-star") return 0.6;
+  return 1;
+}
+
+/** Entry points are warm yellow and test stars grey-blue; other stars take their folder colour. */
+function starColour(star: Star, colourOf: (star: Star) => string): string {
+  if (star.kind === "entry-point") return "#ffd36b";
+  if (star.kind === "test-star") return "#7f93b2";
+  return colourOf(star);
 }
 
 /** Evenly spread hues, one per folder (golden angle). */

@@ -13,6 +13,7 @@
   #hud { position:fixed; top:12px; left:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; max-width:340px; }
   #hud h1 { margin:0 0 4px; font-size:15px; word-break:break-all; }
   #hud .sub { color:var(--dim); font-size:12px; }
+  #hud .toggle { display:flex; align-items:center; gap:6px; margin:6px 0 2px; color:var(--text); cursor:pointer; }
   .scene-tooltip { font:12px ui-monospace, monospace !important; background:#0d1020f0 !important; border:1px solid var(--line); border-radius:6px; padding:6px 8px !important; }
 </style>
 </head>
@@ -21,6 +22,7 @@
 <div id="hud">
   <h1 id="title">Code Galaxy</h1>
   <div class="sub" id="stats">Loading the galaxy…</div>
+  <label class="sub toggle"><input type="checkbox" id="show-test-stars" checked> Show test stars</label>
   <div class="sub">Drag to rotate · scroll to zoom · right-drag to pan</div>
 </div>
 <script type="module" src="main.js"></script>

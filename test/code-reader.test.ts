@@ -188,3 +188,91 @@ describe("code reader hidden files", () => {
     expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/main.ts -> src/math.ts"]);
   });
 });
+
+/** Star kinds by id, for the stars that are not ordinary stars. */
+function specialKinds(galaxy: Galaxy): Record<string, string> {
+  return Object.fromEntries(galaxy.stars.filter((s) => s.kind !== "star").map((s) => [s.id, s.kind]));
+}
+
+describe("code reader entry points", () => {
+  it("makes Next.js convention files under app/ and middleware entry points, but not layout.ts outside app/", async () => {
+    const root = project({
+      "app/page.tsx": "export default function Page() { return null; }\n",
+      "app/layout.tsx": "export default function Layout() { return null; }\n",
+      "app/api/users/route.ts": "export function GET() {}\n",
+      "app/(shop)/cart/loading.tsx": "export default function Loading() { return null; }\n",
+      "app/error.tsx": "export default function Error() { return null; }\n",
+      "app/not-found.tsx": "export default function NotFound() { return null; }\n",
+      "src/app/dashboard/page.tsx": "export default function Dashboard() { return null; }\n",
+      "middleware.ts": "export function middleware() {}\n",
+      "src/theme/layout.ts": "export const layout = 1;\n",
+      "app/helpers.ts": "export const helper = 1;\n",
+      "next.config.ts": "export default {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({
+      "app/page.tsx": "entry-point",
+      "app/layout.tsx": "entry-point",
+      "app/api/users/route.ts": "entry-point",
+      "app/(shop)/cart/loading.tsx": "entry-point",
+      "app/error.tsx": "entry-point",
+      "app/not-found.tsx": "entry-point",
+      "src/app/dashboard/page.tsx": "entry-point",
+      "middleware.ts": "entry-point",
+    });
+  });
+
+  it("makes the main and bin files in package.json entry points", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "./lib/index.js", bin: { tool: "bin/cli.mjs", other: "./bin/other.js" } }),
+      "lib/index.js": "export const run = 1;\n",
+      "bin/cli.mjs": "console.log(1);\n",
+      "bin/other.js": "console.log(2);\n",
+      "lib/util.js": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({
+      "lib/index.js": "entry-point",
+      "bin/cli.mjs": "entry-point",
+      "bin/other.js": "entry-point",
+    });
+  });
+
+  it("accepts bin as a single path", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", bin: "cli.js" }),
+      "cli.js": "console.log(1);\n",
+      "util.js": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({ "cli.js": "entry-point" });
+  });
+});
+
+describe("code reader test stars", () => {
+  it("makes .test.*, .spec.* and __tests__/ files test stars, also next to Next.js files", async () => {
+    const root = project({
+      "src/math.ts": "export const add = 1;\n",
+      "src/math.test.ts": "export {};\n",
+      "src/Button.spec.tsx": "export {};\n",
+      "src/__tests__/helpers.js": "export {};\n",
+      "app/page.test.tsx": "export {};\n",
+      "src/contest.ts": "export const contest = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({
+      "src/math.test.ts": "test-star",
+      "src/Button.spec.tsx": "test-star",
+      "src/__tests__/helpers.js": "test-star",
+      "app/page.test.tsx": "test-star",
+    });
+  });
+});

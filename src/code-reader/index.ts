@@ -3,6 +3,7 @@ import { basename, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star } from "../galaxy.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
+import { starKindRule } from "./star-kind.js";
 
 /** File types that become stars. */
 const CODE_FILES = "**/*.{ts,tsx,js,jsx,mjs,cjs}";
@@ -64,11 +65,12 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   const idOf = (file: SourceFile) => toPosix(relative(root, file.getFilePath()));
   const isHidden = hiddenFileRule(root);
   const files = project.getSourceFiles().filter((file) => !isHidden(idOf(file)));
+  const kindOf = starKindRule(root);
 
   const stars: Star[] = files.map((file) => {
     const id = idOf(file);
     const slash = id.lastIndexOf("/");
-    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: "star", planets: [], alsoUses: [] };
+    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: [], alsoUses: [] };
   });
 
   const starIds = new Set(stars.map((star) => star.id));

@@ -8,13 +8,15 @@ import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
 const smallGalaxy: Galaxy = {
   project: "smoke-test",
   stars: [
-    { id: "src/main.ts", folder: "src", kind: "star", planets: [], alsoUses: [] },
+    { id: "src/main.ts", folder: "src", kind: "entry-point", planets: [], alsoUses: [] },
     { id: "src/components/Button.tsx", folder: "src/components", kind: "star", planets: [], alsoUses: [] },
     { id: "src/lib/math.ts", folder: "src/lib", kind: "star", planets: [], alsoUses: [] },
+    { id: "src/lib/math.test.ts", folder: "src/lib", kind: "test-star", planets: [], alsoUses: [] },
   ],
   connections: [
     { from: "src/main.ts", to: "src/components/Button.tsx", names: [] },
     { from: "src/components/Button.tsx", to: "src/lib/math.ts", names: [] },
+    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", names: [] },
   ],
 };
 
@@ -60,8 +62,15 @@ describe("galaxy view (smoke)", () => {
     await page.goto(server.url);
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
 
-    expect(await page.textContent("#stats")).toBe("3 stars · 2 connections");
+    expect(await page.textContent("#title")).toBe("smoke-test");
+    expect(await page.textContent("#stats")).toBe("4 stars · 1 entry point · 1 test star · 3 connections");
     expect(await page.locator("#galaxy canvas").count()).toBeGreaterThan(0);
+
+    expect(await page.getAttribute("body", "data-visible-stars")).toBe("4");
+    await page.getByLabel("Show test stars").uncheck();
+    expect(await page.getAttribute("body", "data-visible-stars")).toBe("3");
+    await page.getByLabel("Show test stars").check();
+    expect(await page.getAttribute("body", "data-visible-stars")).toBe("4");
     expect(errors).toEqual([]);
     expect(foreignRequests).toEqual([]);
   }, 40_000);
