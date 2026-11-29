@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { LineRange } from "../galaxy.js";
 
 /** Planets spread over up to this many tilted orbits. */
 const ORBITS = 3;
@@ -26,6 +27,22 @@ export function planetsOf(
     if (to === starId && from !== starId && isPlanet(from) && !directions.has(from)) directions.set(from, "used-by");
   }
   return [...directions].map(([id, direction]) => ({ id, direction }));
+}
+
+/**
+ * The lines in the selected star's code that a planet stands for: for a planet it uses, the import lines that
+ * import it; for a planet that uses it, its exports that the planet uses. An import cycle's planet ("uses") gets both.
+ */
+export function planetCodeLines(
+  starId: string,
+  planet: SolarSystemPlanet,
+  connections: Array<{ from: string; to: string; importLines: LineRange[]; usedExportLines: LineRange[] }>,
+): LineRange[] {
+  return connections.flatMap((connection) => {
+    if (connection.from === starId && connection.to === planet.id) return connection.importLines;
+    if (connection.from === planet.id && connection.to === starId) return connection.usedExportLines;
+    return [];
+  });
 }
 
 export type SolarSystem = {

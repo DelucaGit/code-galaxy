@@ -32,12 +32,12 @@ const smallGalaxy: Galaxy = {
     },
   ],
   connections: [
-    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [], importLines: [], usedExportLines: [] },
-    { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [], usedExportLines: [] },
-    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [], importLines: [], usedExportLines: [] },
-    { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"], importLines: [], usedExportLines: [] },
+    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
+    { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [{ start: 2, end: 2 }], usedExportLines: [{ start: 2, end: 2 }] },
+    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 2, end: 2 }] },
+    { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"], importLines: [{ start: 1, end: 1 }], usedExportLines: [] },
     // An import cycle: math.ts and Button.tsx use each other.
-    { from: "src/lib/math.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => <b>Element</b>"], importLines: [], usedExportLines: [] },
+    { from: "src/lib/math.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => <b>Element</b>"], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
   ],
 };
 
@@ -325,6 +325,31 @@ describe("galaxy view (smoke)", () => {
     await hoverUntilTip(() => planetLineMidpoint("src/lib/math.ts"), "add: (a: number, b: number) => number");
     expect(await planetTip.textContent()).toContain("Button: () => <b>Element</b>");
     expect(await planetTip.locator("b").count()).toBe(0);
+
+    // Hover links (#24): a gold planet (here hovered on its line) lights up the line in Button.tsx that imports math.ts,
+    // and, as math.ts uses Button.tsx back (an import cycle), the export it uses: `export function Button` (7-10).
+    const highlightedCodeLines = () =>
+      page.evaluate(() => (globalThis as unknown as SmokeTestHooks).highlightedCodeLines());
+    const codeBody = panel.locator(".code-body");
+    await expect.poll(highlightedCodeLines, slow).toEqual([2, 7, 8, 9, 10]);
+    expect(await codeBody.getAttribute("data-tone")).toBe("uses");
+    // Pointer leave clears it.
+    const leavePlanets = async () => {
+      await page.mouse.move(30, 400, { steps: 3 });
+      await expect.poll(highlightedCodeLines, slow).toEqual([]);
+    };
+    await leavePlanets();
+    // A blue planet lights up the exports of Button.tsx that main.ts uses, in blue. It keeps orbiting (and the
+    // pointer may cross math.ts on the way), so keep moving onto it until its lines are lit.
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const point = (await planetOnScreen("src/main.ts"))!;
+      await page.mouse.move(point.x, point.y);
+      if ((await highlightedCodeLines()).join() === "7,8,9,10") break;
+      await page.waitForTimeout(100);
+    }
+    expect(await highlightedCodeLines()).toEqual([7, 8, 9, 10]);
+    expect(await codeBody.getAttribute("data-tone")).toBe("used-by");
+    await leavePlanets();
 
     // Clicking a planet selects that file.
     const selectedStar = () => page.getAttribute("body", "data-selected-star");

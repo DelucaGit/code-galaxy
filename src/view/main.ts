@@ -4,7 +4,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
-import { buildSolarSystem, planetsOf, textSprite, type SolarSystem, type SolarSystemPlanet } from "./solar-system.js";
+import { buildSolarSystem, planetCodeLines, planetsOf, textSprite, type SolarSystem, type SolarSystemPlanet } from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
@@ -292,6 +292,22 @@ function drawGalaxy(
   spin();
   const tip = document.getElementById("planet-tip")!;
   const ray = new THREE.Raycaster();
+  /** The star and planet whose lines are lit up in the code view, as "star id -> planet id", or null. */
+  let litUp: string | null = null;
+  /** Lights up the hovered planet's lines in the selected star's code (none: clears them), when the planet changes. */
+  const lightUpCodeOf = (starId: string, planet: SolarSystemPlanet | undefined) => {
+    const key = planet ? `${starId} -> ${planet.id}` : null;
+    if (key === litUp) return;
+    litUp = key;
+    codeView.highlightLines(planet ? planetCodeLines(starId, planet, galaxy.connections) : [], planet?.direction);
+  };
+  element.addEventListener("pointerleave", () => {
+    if (!selection.solarSystem || !selection.star) return;
+    selection.hoveredPlanet = null;
+    selection.solarSystem.highlight(null);
+    tip.hidden = true;
+    lightUpCodeOf(selection.star.id, undefined);
+  });
   element.addEventListener("pointermove", (event) => {
     const solarSystem = selection.solarSystem;
     const star = selection.star;
@@ -306,6 +322,7 @@ function drawGalaxy(
     selection.hoveredPlanet = index;
     solarSystem.highlight(index);
     const planet = index === null ? undefined : selection.planets[index];
+    lightUpCodeOf(star.id, planet);
     if (!planet) {
       tip.hidden = true;
       return;
