@@ -250,18 +250,30 @@ describe("galaxy view (smoke)", () => {
         } | null;
       };
     };
-    const brightestRed = await page.evaluate(async (png) => {
+    // The pixels around the midpoint: the brightest red, and how many bright pixels are gold and how many blue.
+    // math.ts also uses Button.tsx back (an import cycle), so a blue line lies on the same spot; it must not cover
+    // the gold one. Counting pixels (not just the brightest one) keeps the passing gold particles from deciding it.
+    const sample = await page.evaluate(async (png) => {
       const browser = globalThis as unknown as BrowserCanvas;
       const image = await browser.createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
       const canvas = new browser.OffscreenCanvas(image.width, image.height);
       const context = canvas.getContext("2d")!;
       context.drawImage(image, 0, 0);
       const pixels = context.getImageData(0, 0, image.width, image.height).data;
-      let max = 0;
-      for (let i = 0; i < pixels.length; i += 4) max = Math.max(max, pixels[i]!);
-      return max;
+      let brightestRed = 0;
+      let gold = 0;
+      let blue = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const [r, b] = [pixels[i]!, pixels[i + 2]!];
+        brightestRed = Math.max(brightestRed, r);
+        if (Math.max(r, b) < 150) continue;
+        if (r > b) gold++;
+        else blue++;
+      }
+      return { brightestRed, gold, blue };
     }, (await page.screenshot({ clip })).toString("base64"));
-    expect(brightestRed).toBeGreaterThan(200);
+    expect(sample.brightestRed).toBeGreaterThan(200);
+    expect(sample.gold).toBeGreaterThan(sample.blue);
 
     // Hovering the line to a planet shows the data flow of the connection, both ways for an import cycle, as text.
     await hoverUntilTip(() => planetLineMidpoint("src/lib/math.ts"), "add: (a: number, b: number) => number");

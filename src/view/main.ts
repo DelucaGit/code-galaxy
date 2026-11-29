@@ -37,11 +37,15 @@ class StarSelection {
   /** The planet (index) under the pointer, on its sphere or its line. */
   hoveredPlanet: number | null = null;
 
-  /** "uses" for the selected star's own imports, "used-by" for imports of it. */
+  /**
+   * "uses" for the selected star's own imports, "used-by" for imports of it.
+   * In an import cycle both connections lie on the same line, so both are "uses", like the cycle's planet;
+   * otherwise the blue line would be drawn over the gold one.
+   */
   directionOf(connection: GraphConnection): "uses" | "used-by" | null {
     if (!this.star) return null;
     if (endId(connection.source) === this.star.id) return "uses";
-    if (endId(connection.target) === this.star.id) return "used-by";
+    if (endId(connection.target) === this.star.id) return this.usesIds.has(endId(connection.source)) ? "uses" : "used-by";
     return null;
   }
 
