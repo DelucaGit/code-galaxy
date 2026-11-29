@@ -12,11 +12,19 @@ const smallGalaxy: Galaxy = {
     { id: "src/components/Button.tsx", folder: "src/components", kind: "star", planets: [], alsoUses: [] },
     { id: "src/lib/math.ts", folder: "src/lib", kind: "star", planets: [], alsoUses: [] },
     { id: "src/lib/math.test.ts", folder: "src/lib", kind: "test-star", planets: [], alsoUses: [] },
+    {
+      id: "pkg:react",
+      folder: "pkg:react",
+      kind: "neighbour-galaxy",
+      planets: [{ name: "useState", kind: "import", type: "any" }],
+      alsoUses: [],
+    },
   ],
   connections: [
     { from: "src/main.ts", to: "src/components/Button.tsx", names: [] },
     { from: "src/components/Button.tsx", to: "src/lib/math.ts", names: ["add: (a: number, b: number) => number"] },
     { from: "src/lib/math.test.ts", to: "src/lib/math.ts", names: [] },
+    { from: "src/components/Button.tsx", to: "pkg:react", names: ["useState: any"] },
   ],
 };
 
@@ -63,14 +71,29 @@ describe("galaxy view (smoke)", () => {
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
 
     expect(await page.textContent("#title")).toBe("smoke-test");
-    expect(await page.textContent("#stats")).toBe("4 stars · 1 entry point · 1 test star · 3 connections");
+    expect(await page.textContent("#stats")).toBe(
+      "4 stars · 1 entry point · 1 test star · 1 neighbour galaxy · 4 connections",
+    );
     expect(await page.locator("#galaxy canvas").count()).toBeGreaterThan(0);
 
-    expect(await page.getAttribute("body", "data-visible-stars")).toBe("4");
+    expect(await page.getAttribute("body", "data-visible-stars")).toBe("5");
     await page.getByLabel("Show test stars").uncheck();
+    expect(await page.getAttribute("body", "data-visible-stars")).toBe("4");
+    await page.getByLabel("Show neighbour galaxies").uncheck();
     expect(await page.getAttribute("body", "data-visible-stars")).toBe("3");
     await page.getByLabel("Show test stars").check();
-    expect(await page.getAttribute("body", "data-visible-stars")).toBe("4");
+    await page.getByLabel("Show neighbour galaxies").check();
+    expect(await page.getAttribute("body", "data-visible-stars")).toBe("5");
+
+    // The neighbour galaxy sits further out than any of the codebase's own stars.
+    const positions = await page.evaluate(() =>
+      (globalThis as unknown as { starPositions: () => Record<string, [number, number, number]> }).starPositions(),
+    );
+    const ownStars = Object.entries(positions).filter(([id]) => !id.startsWith("pkg:"));
+    const centre = [0, 1, 2].map((axis) => ownStars.reduce((sum, [, p]) => sum + p[axis]!, 0) / ownStars.length);
+    const distance = (p: [number, number, number]) => Math.hypot(...p.map((value, axis) => value - centre[axis]!));
+    const furthestOwnStar = Math.max(...ownStars.map(([, p]) => distance(p)));
+    expect(distance(positions["pkg:react"]!)).toBeGreaterThan(furthestOwnStar);
 
     const midpoint = await page.evaluate(() =>
       (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),

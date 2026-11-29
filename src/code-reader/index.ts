@@ -4,6 +4,7 @@ import { Project, ts, type ExportDeclaration, type ImportDeclaration, type Sourc
 import type { Connection, Galaxy, Star } from "../galaxy.js";
 import { dataFlowOf } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
+import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
 import { starKindRule } from "./star-kind.js";
 
 /** File types that become stars. */
@@ -75,13 +76,29 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   });
 
   const starIds = new Set(stars.map((star) => star.id));
+  const neighbourGalaxies = new Map<string, Star>();
+  const isHiddenPackage = hiddenPackageRule(root);
+  /** The star an import reaches: one of the codebase's stars, a neighbour galaxy, or nothing (hidden). */
+  const targetOf = (declaration: ImportDeclaration | ExportDeclaration): string | undefined => {
+    const target = declaration.getModuleSpecifierSourceFile();
+    if (target && !isInstalledPackage(target)) return idOf(target);
+    const packageName = packageNameOf(declaration.getModuleSpecifierValue() ?? "");
+    if (!packageName || isHiddenPackage(packageName)) return undefined;
+    const id = `${NEIGHBOUR_GALAXY_PREFIX}${packageName}`;
+    if (!neighbourGalaxies.has(id)) {
+      neighbourGalaxies.set(id, { id, folder: id, kind: "neighbour-galaxy", planets: [], alsoUses: [] });
+      starIds.add(id);
+    }
+    return id;
+  };
+
   const connections: Connection[] = [];
   for (const file of files) {
     const from = idOf(file);
     const byTarget = new Map<string, Connection>();
-    for (const { declaration, target } of imports(file)) {
-      const to = idOf(target);
-      if (!starIds.has(to) || to === from) continue;
+    for (const declaration of moduleDeclarations(file)) {
+      const to = targetOf(declaration);
+      if (!to || !starIds.has(to) || to === from) continue;
       let connection = byTarget.get(to);
       if (!connection) {
         connection = { from, to, names: [] };
@@ -92,7 +109,18 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
     }
   }
 
-  return { project: basename(root), stars, connections };
+  // What the codebase uses from a package becomes the neighbour galaxy's planets.
+  for (const connection of connections) {
+    const galaxy = neighbourGalaxies.get(connection.to);
+    if (!galaxy) continue;
+    for (const name of connection.names) {
+      const [planetName, ...type] = name.split(": ");
+      if (galaxy.planets.some((planet) => planet.name === planetName)) continue;
+      galaxy.planets.push({ name: planetName!, kind: "import", type: type.join(": ") });
+    }
+  }
+
+  return { project: basename(root), stars: [...stars, ...neighbourGalaxies.values()], connections };
 }
 
 /** Subfolders (relative, with "/") that have their own tsconfig.json; the search stops at the first one on each path. */
@@ -111,15 +139,16 @@ function subfoldersWithTsConfig(root: string): string[] {
 }
 
 /**
- * `import ... from` and `export ... from` declarations with the file they reach (relative paths and tsconfig aliases).
+ * `import ... from` and `export ... from` declarations.
  * A barrel file (`index.ts` that re-exports) is the target itself; the import is not followed through it.
  */
-function imports(file: SourceFile): Array<{ declaration: ImportDeclaration | ExportDeclaration; target: SourceFile }> {
-  const declarations = [...file.getImportDeclarations(), ...file.getExportDeclarations()];
-  return declarations.flatMap((declaration) => {
-    const target = declaration.getModuleSpecifierSourceFile();
-    return target ? [{ declaration, target }] : [];
-  });
+function moduleDeclarations(file: SourceFile): Array<ImportDeclaration | ExportDeclaration> {
+  return [...file.getImportDeclarations(), ...file.getExportDeclarations()].filter((d) => d.getModuleSpecifier() !== undefined);
+}
+
+/** The package's own files are never read: an import that resolves into node_modules goes to a neighbour galaxy. */
+function isInstalledPackage(file: SourceFile): boolean {
+  return file.getFilePath().includes("/node_modules/");
 }
 
 function toPosix(path: string): string {

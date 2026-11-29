@@ -10,7 +10,10 @@ type ConnectionLink = { source: string | StarNode; target: string | StarNode; na
 const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
 showOverview(galaxy);
 const graph = drawGalaxy(document.getElementById("galaxy")!, galaxy);
-setUpTestStarToggle(graph, document.getElementById("show-test-stars") as HTMLInputElement);
+setUpVisibilityToggles(graph, {
+  "test-star": document.getElementById("show-test-stars") as HTMLInputElement,
+  "neighbour-galaxy": document.getElementById("show-neighbour-galaxies") as HTMLInputElement,
+});
 
 /** Project name and how big the galaxy is. */
 function showOverview(galaxy: Galaxy): void {
@@ -18,9 +21,10 @@ function showOverview(galaxy: Galaxy): void {
   document.getElementById("title")!.textContent = galaxy.project;
   const count = (kind: Star["kind"]) => galaxy.stars.filter((star) => star.kind === kind).length;
   document.getElementById("stats")!.textContent = [
-    counted(galaxy.stars.length, "star", "stars"),
+    counted(galaxy.stars.length - count("neighbour-galaxy"), "star", "stars"),
     counted(count("entry-point"), "entry point", "entry points"),
     counted(count("test-star"), "test star", "test stars"),
+    counted(count("neighbour-galaxy"), "neighbour galaxy", "neighbour galaxies"),
     counted(galaxy.connections.length, "connection", "connections"),
   ].join(" · ");
 }
@@ -29,17 +33,19 @@ function counted(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Shows or hides test stars (and their connections) without restarting the layout. */
-function setUpTestStarToggle(graph: ForceGraph3DInstance<StarNode, ConnectionLink>, toggle: HTMLInputElement): void {
+/** Shows or hides test stars and neighbour galaxies (and their connections) without restarting the layout. */
+function setUpVisibilityToggles(
+  graph: ForceGraph3DInstance<StarNode, ConnectionLink>,
+  toggles: Partial<Record<Star["kind"], HTMLInputElement>>,
+): void {
   const apply = () => {
-    const showTestStars = toggle.checked;
-    const isVisible = (star: StarNode) => showTestStars || star.kind !== "test-star";
+    const isVisible = (star: StarNode) => toggles[star.kind]?.checked ?? true;
     const endVisible = (end: string | StarNode) => typeof end === "string" || isVisible(end);
     graph.nodeVisibility(isVisible).linkVisibility((link) => endVisible(link.source) && endVisible(link.target));
     // Lets the smoke test see the result.
     document.body.dataset.visibleStars = String(graph.graphData().nodes.filter(isVisible).length);
   };
-  toggle.addEventListener("change", apply);
+  for (const toggle of Object.values(toggles)) toggle.addEventListener("change", apply);
   apply();
 }
 
@@ -56,11 +62,13 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
   graph
     .backgroundColor("#02030a")
     .showNavInfo(false)
-    .nodeLabel((star) => textLabel(fileName(star.id)))
+    .nodeLabel((star) => textLabel(starName(star)))
     .nodeThreeObject((star) => {
       const material = new THREE.SpriteMaterial({
         map: glow,
         color: starColour(star, colourOf),
+        // Neighbour galaxies look fainter than the codebase's own stars.
+        opacity: star.kind === "neighbour-galaxy" ? 0.45 : 1,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -90,12 +98,48 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       exposeForSmokeTest(graph);
     })
     .graphData({ nodes, links });
+  pushNeighbourGalaxiesOut(graph, links);
 
   const bloom = new UnrealBloomPass(new THREE.Vector2(element.clientWidth, element.clientHeight), 0.9, 0.4, 0.05);
   graph.postProcessingComposer().addPass(bloom);
   graph.scene().add(starrySky());
   window.addEventListener("resize", () => graph.width(window.innerWidth).height(window.innerHeight));
   return graph;
+}
+
+const NEIGHBOUR_GALAXY = "neighbour-galaxy";
+/** Same prefix as the code reader gives neighbour galaxy ids. */
+const NEIGHBOUR_GALAXY_PREFIX = "pkg:";
+
+/** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
+function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<StarNode, ConnectionLink>, links: ConnectionLink[]): void {
+  const isNeighbourId = (id: string) => id.startsWith(NEIGHBOUR_GALAXY_PREFIX);
+  // The library's default link strength (1 / the smaller number of connections) for the codebase's own connections.
+  const connectionCount = new Map<string, number>();
+  for (const link of links) {
+    for (const id of [endId(link.source), endId(link.target)]) connectionCount.set(id, (connectionCount.get(id) ?? 0) + 1);
+  }
+  type Force = { strength(value: unknown): Force; distance(value: unknown): Force };
+  const charge = graph.d3Force("charge") as unknown as Force;
+  charge.strength((star: StarNode) => (star.kind === NEIGHBOUR_GALAXY ? -240 : -30));
+  const link = graph.d3Force("link") as unknown as Force;
+  const toNeighbour = (l: ConnectionLink) => isNeighbourId(endId(l.target));
+  link
+    .distance((l: ConnectionLink) => (toNeighbour(l) ? 160 : 30))
+    .strength((l: ConnectionLink) =>
+      toNeighbour(l)
+        ? 0.04
+        : 1 / Math.min(connectionCount.get(endId(l.source)) ?? 1, connectionCount.get(endId(l.target)) ?? 1),
+    );
+}
+
+/** A neighbour galaxy is named by its package, a star by its file name. */
+function starName(star: Star): string {
+  return nameOf(star.id);
+}
+
+function nameOf(id: string): string {
+  return id.startsWith(NEIGHBOUR_GALAXY_PREFIX) ? id.slice(NEIGHBOUR_GALAXY_PREFIX.length) : fileName(id);
 }
 
 /** Entry points are larger, test stars smaller than ordinary stars. */
@@ -109,6 +153,7 @@ function starSize(kind: Star["kind"]): number {
 function starColour(star: Star, colourOf: (star: Star) => string): string {
   if (star.kind === "entry-point") return "#ffd36b";
   if (star.kind === "test-star") return "#7f93b2";
+  if (star.kind === NEIGHBOUR_GALAXY) return "#a77bff";
   return colourOf(star);
 }
 
@@ -157,7 +202,7 @@ function textLabel(text: string): HTMLElement {
 function connectionLabel(link: ConnectionLink): HTMLElement {
   const label = document.createElement("div");
   const heading = document.createElement("div");
-  heading.textContent = `${fileName(endId(link.source))} → ${fileName(endId(link.target))}`;
+  heading.textContent = `${nameOf(endId(link.source))} → ${nameOf(endId(link.target))}`;
   heading.style.color = "#8b91ad";
   label.append(heading);
   for (const name of link.names) {
@@ -179,4 +224,6 @@ function exposeForSmokeTest(graph: ForceGraph3DInstance<StarNode, ConnectionLink
     const [a, b] = [link.source, link.target] as StarNode[];
     return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
   };
+  (window as unknown as { starPositions: () => Record<string, [number, number, number]> }).starPositions = () =>
+    Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]]));
 }

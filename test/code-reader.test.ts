@@ -356,3 +356,57 @@ describe("code reader data flow", () => {
     expect(name!.length).toBeLessThanOrEqual("config: ".length + 80);
   });
 });
+
+describe("code reader neighbour galaxies", () => {
+  const neighbourGalaxies = (galaxy: Galaxy) =>
+    galaxy.stars
+      .filter((star) => star.kind === "neighbour-galaxy")
+      .map((star) => ({ id: star.id, planets: star.planets.map((p) => `${p.kind} ${p.name}`).sort() }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+
+  it("makes one neighbour galaxy per imported package, with the used names as planets", async () => {
+    const root = project({
+      "src/App.tsx": 'import React, { useState } from "react";\nimport { createClient } from "@supabase/supabase-js";\nexport const x = [React, useState, createClient];\n',
+      "src/Counter.tsx": 'import { useEffect, useState } from "react";\nimport { thing } from "@supabase/supabase-js/dist/module";\nexport const y = [useEffect, useState, thing];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(neighbourGalaxies(galaxy)).toEqual([
+      { id: "pkg:@supabase/supabase-js", planets: ["import createClient", "import thing"] },
+      { id: "pkg:react", planets: ["import React", "import useEffect", "import useState"] },
+    ]);
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort();
+    expect(connections).toEqual([
+      "src/App.tsx -> pkg:@supabase/supabase-js",
+      "src/App.tsx -> pkg:react",
+      "src/Counter.tsx -> pkg:@supabase/supabase-js",
+      "src/Counter.tsx -> pkg:react",
+    ]);
+  });
+
+  it("never makes Node's built-in modules neighbour galaxies", async () => {
+    const root = project({
+      "src/main.ts":
+        'import { readFileSync } from "node:fs";\nimport { join } from "path";\nimport { readFile } from "fs/promises";\nimport { EventEmitter } from "events";\nimport chalk from "chalk";\nexport const x = [readFileSync, join, readFile, EventEmitter, chalk];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:chalk", planets: ["import chalk"] }]);
+    expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:chalk"]);
+  });
+
+  it("hides packages matched by .galaxignore", async () => {
+    const root = project({
+      ".galaxignore": "@types/*\nlodash\n",
+      "src/main.ts":
+        'import type { Foo } from "@types/foo";\nimport { map } from "lodash";\nimport { z } from "zod";\nexport const x: Foo | undefined = undefined;\nexport const y = [map, z];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", planets: ["import z"] }]);
+    expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:zod"]);
+  });
+});
