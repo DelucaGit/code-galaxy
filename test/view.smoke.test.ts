@@ -117,7 +117,8 @@ afterAll(async () => {
   await browser?.close();
   await server?.close();
   project.cleanup();
-});
+  // Closing a software-rendered browser can take over 10 s while the rest of the suite runs at the same time.
+}, 30_000);
 
 describe("galaxy view (smoke)", () => {
   it("loads a small galaxy from the local server only, without console errors", async (context) => {
