@@ -15,7 +15,7 @@ const smallGalaxy: Galaxy = {
   ],
   connections: [
     { from: "src/main.ts", to: "src/components/Button.tsx", names: [] },
-    { from: "src/components/Button.tsx", to: "src/lib/math.ts", names: [] },
+    { from: "src/components/Button.tsx", to: "src/lib/math.ts", names: ["add: (a: number, b: number) => number"] },
     { from: "src/lib/math.test.ts", to: "src/lib/math.ts", names: [] },
   ],
 };
@@ -71,6 +71,14 @@ describe("galaxy view (smoke)", () => {
     expect(await page.getAttribute("body", "data-visible-stars")).toBe("3");
     await page.getByLabel("Show test stars").check();
     expect(await page.getAttribute("body", "data-visible-stars")).toBe("4");
+
+    const midpoint = await page.evaluate(() =>
+      (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),
+    );
+    await page.mouse.move(midpoint.x - 5, midpoint.y - 5);
+    await page.mouse.move(midpoint.x, midpoint.y, { steps: 5 });
+    await expect.poll(() => page.textContent(".float-tooltip-kap"), { timeout: 5_000 }).toContain("add: (a: number, b: number) => number");
+
     expect(errors).toEqual([]);
     expect(foreignRequests).toEqual([]);
   }, 40_000);

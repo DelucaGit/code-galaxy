@@ -276,3 +276,83 @@ describe("code reader test stars", () => {
     });
   });
 });
+
+describe("code reader data flow", () => {
+  /** The names on the connection between two stars. */
+  function namesOn(galaxy: Galaxy, from: string, to: string): string[] | undefined {
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.names;
+  }
+
+  it("labels a connection with each imported name and its type, functions as signatures", async () => {
+    const root = project({
+      "src/auth.ts": [
+        "export type AuthSession = { token: string };",
+        "export async function login(email: string, password: string): Promise<AuthSession> { return { token: email + password }; }",
+        "export const logout = (reason?: string): void => {};",
+        "export const retries = 3;",
+        "",
+      ].join("\n"),
+      "src/main.ts": 'import { login, logout, retries } from "./auth";\nconsole.log(login, logout, retries);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(namesOn(galaxy, "src/main.ts", "src/auth.ts")).toEqual([
+      "login: (email: string, password: string) => Promise<AuthSession>",
+      "logout: (reason?: string) => void",
+      "retries: number",
+    ]);
+  });
+
+  it("labels imported interfaces and type aliases as type", async () => {
+    const root = project({
+      "src/types.ts": "export interface User { name: string }\nexport type Id = string | number;\n",
+      "src/main.ts": 'import type { User } from "./types";\nimport { type Id } from "./types";\nexport const show = (user: User, id: Id) => user.name + id;\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(namesOn(galaxy, "src/main.ts", "src/types.ts")).toEqual(["User: type", "Id: type"]);
+  });
+
+  it("puts default imports on the label too", async () => {
+    const root = project({
+      "src/Button.tsx": "export default function Button(label: string): string { return label; }\nexport const size = 'large';\n",
+      "src/main.ts": 'import Button, { size } from "./Button";\nconsole.log(Button, size);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(namesOn(galaxy, "src/main.ts", "src/Button.tsx")).toEqual(["Button: (label: string) => string", "size: string"]);
+  });
+
+  it("connects an import through a barrel file to the barrel file, not the file behind it", async () => {
+    const root = project({
+      "src/lib/math.ts": "export function add(a: number, b: number): number { return a + b; }\n",
+      "src/lib/index.ts": 'export { add } from "./math";\n',
+      "src/main.ts": 'import { add } from "./lib";\nconsole.log(add(1, 2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.names.join(", ")}`).sort();
+    expect(connections).toEqual([
+      "src/lib/index.ts -> src/lib/math.ts: add: (a: number, b: number) => number",
+      "src/main.ts -> src/lib/index.ts: add: (a: number, b: number) => number",
+    ]);
+  });
+
+  it("shortens types longer than about 80 characters", async () => {
+    const fields = Array.from({ length: 20 }, (_, i) => `field${i}: string`).join("; ");
+    const root = project({
+      "src/config.ts": `export const config: { ${fields} } = {} as never;\n`,
+      "src/main.ts": 'import { config } from "./config";\nconsole.log(config);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const [name] = namesOn(galaxy, "src/main.ts", "src/config.ts") ?? [];
+    expect(name).toMatch(/^config: \{ field0: string; field1: string;.*…$/);
+    expect(name!.length).toBeLessThanOrEqual("config: ".length + 80);
+  });
+});

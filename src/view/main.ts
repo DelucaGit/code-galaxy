@@ -50,6 +50,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
   const links: ConnectionLink[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, names: c.names }));
 
   let zoomedToFit = false;
+  let hoveredLink: ConnectionLink | null = null;
   // The library's constructor is not generic, so the node and link types are set here.
   const graph = new ForceGraph3D(element, { controlType: "orbit" }) as unknown as ForceGraph3DInstance<StarNode, ConnectionLink>;
   graph
@@ -69,9 +70,16 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       sprite.scale.set(size, size, 1);
       return sprite;
     })
-    .linkColor(() => "#6c78b8")
+    // Lines stay faint; hovering one brightens it and shows its data flow.
+    .linkColor((link) => (link === hoveredLink ? "#c9d2ff" : "#6c78b8"))
     .linkOpacity(0.18)
     .linkWidth(0)
+    .linkHoverPrecision(4)
+    .linkLabel((link) => connectionLabel(link))
+    .onLinkHover((link) => {
+      hoveredLink = link;
+      graph.linkColor(graph.linkColor());
+    })
     .cooldownTime(5000)
     .onEngineStop(() => {
       if (zoomedToFit) return;
@@ -79,6 +87,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
+      exposeForSmokeTest(graph);
     })
     .graphData({ nodes, links });
 
@@ -142,4 +151,32 @@ function textLabel(text: string): HTMLElement {
   const label = document.createElement("span");
   label.textContent = text;
   return label;
+}
+
+/** "main.ts → auth.ts" followed by each imported name with its type, all as text (never HTML). */
+function connectionLabel(link: ConnectionLink): HTMLElement {
+  const label = document.createElement("div");
+  const heading = document.createElement("div");
+  heading.textContent = `${fileName(endId(link.source))} → ${fileName(endId(link.target))}`;
+  heading.style.color = "#8b91ad";
+  label.append(heading);
+  for (const name of link.names) {
+    const line = document.createElement("div");
+    line.textContent = name;
+    label.append(line);
+  }
+  return label;
+}
+
+function endId(end: string | StarNode): string {
+  return typeof end === "string" ? end : end.id;
+}
+
+/** Lets the smoke test find where a connection is on screen, to hover it like a user would. */
+function exposeForSmokeTest(graph: ForceGraph3DInstance<StarNode, ConnectionLink>): void {
+  (window as unknown as { connectionMidpointOnScreen: (index: number) => { x: number; y: number } }).connectionMidpointOnScreen = (index) => {
+    const link = graph.graphData().links[index]!;
+    const [a, b] = [link.source, link.target] as StarNode[];
+    return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
+  };
 }

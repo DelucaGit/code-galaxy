@@ -1,7 +1,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
-import { Project, ts, type SourceFile } from "ts-morph";
+import { Project, ts, type ExportDeclaration, type ImportDeclaration, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star } from "../galaxy.js";
+import { dataFlowOf } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
 import { starKindRule } from "./star-kind.js";
 
@@ -77,12 +78,17 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   const connections: Connection[] = [];
   for (const file of files) {
     const from = idOf(file);
-    const seen = new Set<string>();
-    for (const target of importedFiles(file)) {
+    const byTarget = new Map<string, Connection>();
+    for (const { declaration, target } of imports(file)) {
       const to = idOf(target);
-      if (!starIds.has(to) || to === from || seen.has(to)) continue;
-      seen.add(to);
-      connections.push({ from, to, names: [] });
+      if (!starIds.has(to) || to === from) continue;
+      let connection = byTarget.get(to);
+      if (!connection) {
+        connection = { from, to, names: [] };
+        byTarget.set(to, connection);
+        connections.push(connection);
+      }
+      for (const name of dataFlowOf(declaration)) if (!connection.names.includes(name)) connection.names.push(name);
     }
   }
 
@@ -104,12 +110,16 @@ function subfoldersWithTsConfig(root: string): string[] {
   return found.sort((a, b) => a.localeCompare(b));
 }
 
-/** Files reached through `import ... from` and `export ... from` (relative paths and tsconfig aliases). */
-function importedFiles(file: SourceFile): SourceFile[] {
+/**
+ * `import ... from` and `export ... from` declarations with the file they reach (relative paths and tsconfig aliases).
+ * A barrel file (`index.ts` that re-exports) is the target itself; the import is not followed through it.
+ */
+function imports(file: SourceFile): Array<{ declaration: ImportDeclaration | ExportDeclaration; target: SourceFile }> {
   const declarations = [...file.getImportDeclarations(), ...file.getExportDeclarations()];
-  return declarations
-    .map((declaration) => declaration.getModuleSpecifierSourceFile())
-    .filter((target): target is SourceFile => target !== undefined);
+  return declarations.flatMap((declaration) => {
+    const target = declaration.getModuleSpecifierSourceFile();
+    return target ? [{ declaration, target }] : [];
+  });
 }
 
 function toPosix(path: string): string {
