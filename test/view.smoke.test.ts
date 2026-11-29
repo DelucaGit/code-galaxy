@@ -4,8 +4,26 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
+import { DIRECTION_COLOURS, folderColour } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
+import { STAR_KIND_STYLE } from "../src/view/star-kind-style.js";
 import { createFixtureProject } from "./fixture.js";
+
+/** The few browser style calls the legend checks need (this project typechecks without the DOM lib). */
+type BrowserElement = { style: { color: string }; remove(): void };
+type BrowserStyle = {
+  document: {
+    createElement(tag: string): BrowserElement;
+    body: { append(element: BrowserElement): void };
+    documentElement: unknown;
+  };
+  getComputedStyle(element: unknown): { color: string; backgroundColor: string; getPropertyValue(name: string): string };
+};
+
+/** Whether two boxes on screen overlap. */
+function overlaps(a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
 
 const smallGalaxy: Galaxy = {
   codebase: "smoke-test",
@@ -121,6 +139,73 @@ describe("galaxy view (smoke)", () => {
       "4 stars · 1 entry point · 1 test star · 1 neighbour galaxy · 5 connections",
     );
     expect(await page.locator("#galaxy canvas").count()).toBeGreaterThan(0);
+
+    // The colour legend explains every colour with meaning, open by default.
+    const legend = page.locator("#legend");
+    const legendEntries = legend.locator(".legend-entry");
+    expect(await legendEntries.allTextContents()).toEqual([
+      "Folder colour: stars in the same folder share a colour; it only groups files",
+      "Entry point: larger, warm yellow",
+      "Test star: smaller, grey-blue",
+      "Neighbour galaxy: violet and faint, at the outskirts",
+      "Gold planet: a file the selected star uses",
+      "Blue planet: a file that uses the selected star",
+      "Half gold, half blue planet: both (an import cycle)",
+      "Lit-up code lines: gold for import lines, blue for used exports",
+    ]);
+    // Each swatch is in the exact colour the view draws: the same constants, compared as the browser computes them.
+    const computed = (colours: string[]) =>
+      page.evaluate((colours) => {
+        const { document, getComputedStyle } = globalThis as unknown as BrowserStyle;
+        return colours.map((colour) => {
+          const probe = document.createElement("i");
+          probe.style.color = colour;
+          document.body.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return value;
+        });
+      }, colours);
+    const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
+    const expectedSwatches = [
+      [0, 1, 2, 3].map(folderColour),
+      [STAR_KIND_STYLE["entry-point"].colour!],
+      [STAR_KIND_STYLE["test-star"].colour!],
+      [STAR_KIND_STYLE["neighbour-galaxy"].colour!],
+      [uses],
+      [usedBy],
+      [uses, usedBy],
+      [uses, usedBy],
+    ];
+    const swatches = [];
+    for (let entry = 0; entry < expectedSwatches.length; entry++) {
+      swatches.push(
+        await legendEntries
+          .nth(entry)
+          .locator(".legend-colour")
+          .evaluateAll((elements) =>
+            elements.map((element) => (globalThis as unknown as BrowserStyle).getComputedStyle(element).backgroundColor),
+          ),
+      );
+    }
+    expect(swatches).toEqual(await Promise.all(expectedSwatches.map(computed)));
+    // The code view's lit-up lines read the same constants (CSS vars set at start-up).
+    const cssVar = (name: string) =>
+      page.evaluate((name) => {
+        const { document, getComputedStyle } = globalThis as unknown as BrowserStyle;
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      }, name);
+    expect([await cssVar("--uses"), await cssVar("--used-by")]).toEqual([uses, usedBy]);
+    // It can be collapsed and opened again.
+    const legendToggle = legend.getByRole("button", { name: "Colours" });
+    expect(await legendToggle.getAttribute("aria-expanded")).toBe("true");
+    await legendToggle.click();
+    expect(await legendToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(await legendEntries.first().isVisible()).toBe(false);
+    expect(await legendToggle.isVisible()).toBe(true);
+    await legendToggle.click();
+    expect(await legendToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(await legendEntries.first().isVisible()).toBe(true);
 
     expect(await page.getAttribute("body", "data-visible-stars")).toBe("5");
     await page.getByLabel("Show test stars").uncheck();
@@ -253,6 +338,14 @@ describe("galaxy view (smoke)", () => {
     expect(codeViewBox.width / 1280).toBeLessThan(0.5);
     expect(star.x).toBeLessThan(codeViewBox.x);
     expect(star.x).toBeGreaterThan(0);
+    // The colour legend covers neither the code view nor the selected star.
+    const legend = page.locator("#legend");
+    const legendCovers = async (point: ScreenPoint, box: { x: number; y: number; width: number; height: number }) => {
+      const legendBox = (await legend.boundingBox())!;
+      return { codeView: overlaps(legendBox, box), star: overlaps(legendBox, { ...point, width: 1, height: 1 }) };
+    };
+    expect(await legend.locator(".legend-entry").first().isVisible()).toBe(true);
+    expect(await legendCovers(star, codeViewBox)).toEqual({ codeView: false, star: false });
 
     // In a narrow window the code view does not cover the selected star either.
     await page.setViewportSize({ width: 600, height: 800 });
@@ -269,6 +362,9 @@ describe("galaxy view (smoke)", () => {
     // The bottom sheet shows the code view.
     expect(narrowCodeViewBox.y).toBeGreaterThan(300);
     expect(await codeLines.nth(0).isVisible()).toBe(true);
+    // The legend moves above the bottom sheet.
+    expect(await legend.locator(".legend-entry").first().isVisible()).toBe(true);
+    expect(await legendCovers(narrowStar, narrowCodeViewBox)).toEqual({ codeView: false, star: false });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(500);
 

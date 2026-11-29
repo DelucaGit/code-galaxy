@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
+import { DIRECTION_COLOURS, folderColour } from "./colours.js";
+import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import {
   buildSolarSystem,
@@ -32,7 +34,6 @@ const CYCLE_CURVATURE = 0.15;
 const BLOOM = 0.9;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
-const DIRECTION_COLOURS = { uses: "#ffcf7a", "used-by": "#7ab8ff" } as const;
 
 /** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
 function withAlpha(hex: string, alpha: number): string {
@@ -422,10 +423,10 @@ function nameOf(id: string): string {
   return id.startsWith(NEIGHBOUR_GALAXY_PREFIX) ? id.slice(NEIGHBOUR_GALAXY_PREFIX.length) : fileName(id);
 }
 
-/** Evenly spread hues, one per folder (golden angle). */
+/** One colour per folder, by the folder's place in the sorted list of folders. */
 function folderColours(stars: Star[]): (star: Star) => string {
   const folders = [...new Set(stars.map((star) => star.folder))].sort();
-  return (star) => `hsl(${(folders.indexOf(star.folder) * 137.5) % 360}, 75%, 70%)`;
+  return (star) => folderColour(folders.indexOf(star.folder));
 }
 
 function glowTexture(): THREE.Texture {
@@ -532,6 +533,8 @@ function smokeTestHooks(
 
 /** Entry point. Kept as the last statement so every module-level const and class above is initialised before it runs. */
 async function start(): Promise<void> {
+  setColourVariables(document.documentElement);
+  createLegend(document.getElementById("legend")!);
   const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
   showOverview(galaxy);
   const toggles: Partial<Record<Star["kind"], HTMLInputElement>> = {

@@ -28,3 +28,5 @@ To hide things, add a `.galaxignore` to the project root. Lines starting with `p
 - `npm run build`: `tsc` for the command into `dist/`, esbuild for the view into `dist/view/`
 
 Glossary: [GLOSSARY.md](GLOSSARY.md)
+
+Colours: what each colour in the view means and where it is defined, [docs/COLOURS.md](docs/COLOURS.md)
