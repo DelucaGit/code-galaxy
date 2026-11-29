@@ -89,10 +89,12 @@ async function readCodebase(
   const idOf = (file: SourceFile) => toPosix(relative(root, file.getFilePath()));
   const isHidden = hiddenFileRule(root);
   const files = project.getSourceFiles().filter((file) => !isHidden(idOf(file)));
-  const kindOf = starKindRule(root);
+  const fileIds = files.map(idOf);
+  const { outDir, rootDir } = project.getCompilerOptions();
+  const kindOf = starKindRule(root, new Set(fileIds), { outDir, rootDir });
 
-  const stars: Star[] = files.map((file) => {
-    const id = idOf(file);
+  const stars: Star[] = files.map((file, index) => {
+    const id = fileIds[index]!;
     const slash = id.lastIndexOf("/");
     return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: [], alsoUses: [] };
   });

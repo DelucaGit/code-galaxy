@@ -298,6 +298,33 @@ describe("code reader entry points", () => {
     });
   });
 
+  it("maps main and bin in the build output back to their source stars, using the tsconfig's outDir and rootDir", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "./build/index.js", bin: { tool: "build/cli/run.mjs" } }),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { outDir: "build", rootDir: "source" } }),
+      "source/index.ts": "export const run = 1;\n",
+      "source/cli/run.ts": "console.log(1);\n",
+      "source/util.ts": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({ "source/index.ts": "entry-point", "source/cli/run.ts": "entry-point" });
+  });
+
+  it("maps main and bin in build output to src/ when there is no outDir, and marks nothing when no source star matches", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "dist/index.js", bin: { tool: "lib/cli.js", gone: "dist/missing.js" } }),
+      "src/index.tsx": "export const run = 1;\n",
+      "src/cli.jsx": "console.log(1);\n",
+      "src/util.ts": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({ "src/index.tsx": "entry-point", "src/cli.jsx": "entry-point" });
+  });
+
   it("accepts bin as a single path", async () => {
     const root = project({
       "package.json": JSON.stringify({ name: "tool", bin: "cli.js" }),
