@@ -23,7 +23,7 @@ const galaxy: Galaxy = {
     { id: "src/math.test.ts", folder: "src", kind: "test-star", planets: [], alsoUses: [] },
     { id: "pkg:react", folder: "pkg:react", kind: "neighbour-galaxy", planets: [], alsoUses: [] },
   ],
-  connections: [{ from: "src/main.ts", to: "src/math.ts", dataFlow: ["add: (a: number, b: number) => number"] }],
+  connections: [{ from: "src/main.ts", to: "src/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [], usedExportLines: [] }],
 };
 
 const project = createFixtureProject(files);
