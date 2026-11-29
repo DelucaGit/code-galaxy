@@ -187,9 +187,22 @@ describe("galaxy view (smoke)", () => {
       (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),
     );
     const clip = { x: usesMidpoint.x - 4, y: usesMidpoint.y - 4, width: 9, height: 9 };
+    // The pixel read runs in the browser. This project typechecks without the DOM lib, so the few browser canvas
+    // calls it needs are typed here instead of letting browser globals into all Node code.
+    type BrowserImage = { width: number; height: number };
+    type BrowserCanvas = {
+      createImageBitmap: (blob: Blob) => Promise<BrowserImage>;
+      OffscreenCanvas: new (width: number, height: number) => {
+        getContext: (kind: "2d") => {
+          drawImage: (image: BrowserImage, x: number, y: number) => void;
+          getImageData: (x: number, y: number, width: number, height: number) => { data: Uint8ClampedArray };
+        } | null;
+      };
+    };
     const brightestRed = await page.evaluate(async (png) => {
-      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-      const canvas = new OffscreenCanvas(image.width, image.height);
+      const browser = globalThis as unknown as BrowserCanvas;
+      const image = await browser.createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const canvas = new browser.OffscreenCanvas(image.width, image.height);
       const context = canvas.getContext("2d")!;
       context.drawImage(image, 0, 0);
       const pixels = context.getImageData(0, 0, image.width, image.height).data;
