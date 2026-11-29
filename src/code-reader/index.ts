@@ -1,14 +1,18 @@
 import { existsSync, readdirSync } from "node:fs";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type ExportDeclaration, type ImportDeclaration, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star } from "../galaxy.js";
 import { dataFlowOf } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
 import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
+import { planetsOf } from "./planets.js";
 import { starKindRule } from "./star-kind.js";
 
 /** File types that become stars. */
 const CODE_FILES = "**/*.{ts,tsx,js,jsx,mjs,cjs}";
+
+/** Imports of these files become a star's "Also uses", never stars or connections. */
+const ALSO_USES_FILE = /\.(css|scss|sass|less|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|json)$/i;
 
 /** Settings used when the codebase has no tsconfig.json. */
 const DEFAULT_COMPILER_OPTIONS = {
@@ -72,7 +76,7 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   const stars: Star[] = files.map((file) => {
     const id = idOf(file);
     const slash = id.lastIndexOf("/");
-    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: [], alsoUses: [] };
+    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: planetsOf(file), alsoUses: [] };
   });
 
   const starIds = new Set(stars.map((star) => star.id));
@@ -93,10 +97,16 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   };
 
   const connections: Connection[] = [];
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     const from = idOf(file);
     const byTarget = new Map<string, Connection>();
     for (const declaration of moduleDeclarations(file)) {
+      const specifier = declaration.getModuleSpecifierValue() ?? "";
+      if (ALSO_USES_FILE.test(specifier)) {
+        const used = specifier.startsWith(".") ? toPosix(relative(root, join(dirname(file.getFilePath()), specifier))) : specifier;
+        if (!stars[index]!.alsoUses.includes(used)) stars[index]!.alsoUses.push(used);
+        continue;
+      }
       const to = targetOf(declaration);
       if (!to || !starIds.has(to) || to === from) continue;
       let connection = byTarget.get(to);

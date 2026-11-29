@@ -24,7 +24,12 @@ export function dataFlowOf(declaration: ImportDeclaration | ExportDeclaration): 
 }
 
 function label(name: Node): string {
-  return `${name.getText()}: ${shorten(typeOf(name))}`;
+  return `${name.getText()}: ${typeLabelOf(name)}`;
+}
+
+/** The (shortened) type shown for a name: a signature for functions, "type" for interfaces and type aliases. */
+export function typeLabelOf(name: Node): string {
+  return shorten(typeOf(name));
 }
 
 function typeOf(name: Node): string {
@@ -49,8 +54,9 @@ function signatureText(signature: Signature, at: Node): string {
     const rest = declaration && Node.isParameterDeclaration(declaration) && declaration.isRestParameter() ? "..." : "";
     const type = declaration ? parameter.getTypeAtLocation(declaration) : parameter.getTypeAtLocation(at);
     // Optional parameters already say "?", so `| undefined` is left out.
-    const shown = optional && type.isUnion() ? type.getUnionTypes().filter((t) => !t.isUndefined()) : [type];
-    return `${rest}${parameter.getName()}${optional}: ${shown.map((t) => typeText(t)).join(" | ")}`;
+    const text = typeText(type);
+    const shown = optional ? text.split(" | ").filter((part) => part !== "undefined").join(" | ") : text;
+    return `${rest}${parameter.getName()}${optional}: ${shown}`;
   });
   return `(${parameters.join(", ")}) => ${typeText(signature.getReturnType())}`;
 }
@@ -60,6 +66,6 @@ function typeText(type: Type): string {
   return type.getText(undefined, TYPE_FORMAT);
 }
 
-function shorten(type: string): string {
+export function shorten(type: string): string {
   return type.length <= MAX_TYPE_LENGTH ? type : `${type.slice(0, MAX_TYPE_LENGTH - 1)}…`;
 }

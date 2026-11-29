@@ -410,3 +410,87 @@ describe("code reader neighbour galaxies", () => {
     expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:zod"]);
   });
 });
+
+describe("code reader planets", () => {
+  const planetsOf = (galaxy: Galaxy, id: string) =>
+    galaxy.stars.find((star) => star.id === id)!.planets.map((p) => `${p.kind} ${p.name}`).sort();
+
+  it("gives each exported declaration of a star a planet of the right kind", async () => {
+    const root = project({
+      "src/things.tsx": [
+        "export function login(email: string) { return email; }",
+        "export function Header() { return null; }",
+        "export const add = (a: number, b: number) => a + b;",
+        "export const Footer = () => null;",
+        "export const limit = 3;",
+        "export interface User { name: string }",
+        "export type Id = string;",
+        "export class Store {}",
+        "export enum Color { Red }",
+        "function hidden() {}",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(planetsOf(galaxy, "src/things.tsx")).toEqual([
+      "class Store",
+      "component Footer",
+      "component Header",
+      "enum Color",
+      "function add",
+      "function login",
+      "type Id",
+      "type User",
+      "variable limit",
+    ]);
+  });
+
+  it("gives each planet its type, functions as signatures", async () => {
+    const root = project({
+      "src/auth.ts": [
+        "export interface User { name: string; age?: number }",
+        "export function login(email: string, remember?: boolean): Promise<User> { return null!; }",
+        "export const retries = 3;",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const planets = galaxy.stars.find((star) => star.id === "src/auth.ts")!.planets;
+    expect(Object.fromEntries(planets.map((p) => [p.name, p.type]))).toEqual({
+      User: "{ name: string; age?: number }",
+      login: "(email: string, remember?: boolean) => Promise<User>",
+      retries: "number",
+    });
+  });
+});
+
+describe("code reader also uses", () => {
+  it("lists imported CSS, images, fonts and JSON under also uses, never as stars or connections", async () => {
+    const root = project({
+      "src/App.tsx": [
+        'import "./globals.css";',
+        'import logo from "./assets/logo.svg";',
+        'import font from "./fonts/inter.woff2";',
+        'import config from "../config.json";',
+        'import { helper } from "./helper";',
+        "export const x = [logo, font, config, helper];",
+        "",
+      ].join("\n"),
+      "src/helper.ts": "export const helper = 1;\n",
+      "src/globals.css": "body {}\n",
+      "src/assets/logo.svg": "<svg/>\n",
+      "config.json": "{}\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const app = galaxy.stars.find((star) => star.id === "src/App.tsx")!;
+    expect(app.alsoUses).toEqual(["src/globals.css", "src/assets/logo.svg", "src/fonts/inter.woff2", "config.json"]);
+    expect(galaxy.stars.map((star) => star.id).sort()).toEqual(["src/App.tsx", "src/helper.ts"]);
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/App.tsx -> src/helper.ts"]);
+  });
+});
