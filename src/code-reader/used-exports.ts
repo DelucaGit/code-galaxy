@@ -9,7 +9,7 @@ type ExportLines = {
   /** Lines of the declarations behind each exported name. */
   byName: Map<string, LineRange[]>;
   /** Lines of `export * from` declarations, which may hold any name not found in `byName`. */
-  star: LineRange[];
+  exportAll: LineRange[];
 };
 
 const cache = new WeakMap<SourceFile, ExportLines>();
@@ -24,9 +24,9 @@ export function linesOf(node: Node): LineRange {
  * or enum, or the whole variable statement. A barrel file's `export … from` lines are its exports.
  */
 export function usedExportLinesOf(file: SourceFile, used: UsedExports): LineRange[] {
-  const { byName, star } = exportLinesOf(file);
+  const { byName, exportAll } = exportLinesOf(file);
   const ranges =
-    used === "all" ? [...[...byName.values()].flat(), ...star] : used.flatMap((name) => byName.get(name) ?? star);
+    used === "all" ? [...[...byName.values()].flat(), ...exportAll] : used.flatMap((name) => byName.get(name) ?? exportAll);
   return uniqueSorted(ranges);
 }
 
@@ -39,14 +39,14 @@ export function uniqueSorted(ranges: LineRange[]): LineRange[] {
 function exportLinesOf(file: SourceFile): ExportLines {
   const cached = cache.get(file);
   if (cached) return cached;
-  const lines: ExportLines = { byName: new Map(), star: [] };
+  const lines: ExportLines = { byName: new Map(), exportAll: [] };
   const add = (name: string, range: LineRange) => lines.byName.set(name, [...(lines.byName.get(name) ?? []), range]);
 
   for (const statement of file.getStatements()) {
     if (Node.isExportDeclaration(statement)) {
       const namespace = statement.getNamespaceExport();
       if (namespace) add(namespace.getName(), linesOf(statement));
-      else if (!statement.hasNamedExports()) lines.star.push(linesOf(statement));
+      else if (!statement.hasNamedExports()) lines.exportAll.push(linesOf(statement));
       for (const named of statement.getNamedExports()) {
         const name = named.getAliasNode()?.getText() ?? named.getName();
         // `export { a }` without `from` points at a's own declaration; a re-export points at its own line.
