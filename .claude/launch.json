@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "galax-prototyp",
+      "name": "galaxy-prototype",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["--yes", "http-server@14.1.1", "prototype/galax", "-p", "5177", "-c-1"],
+      "runtimeArgs": ["--yes", "http-server@14.1.1", "prototype/galaxy", "-p", "5177", "-c-1"],
       "port": 5177
     }
   ]

@@ -1,14 +1,14 @@
 <!doctype html>
 <!--
-  PROTOTYP, slängbar. Svarar på ticketen "Hur ska galaxen se ut: 2D eller 3D?".
-  Tre varianter av galaxen på samma sida, växla med ?variant=A|B|C (eller ← →).
-  ?data=stor ersätter riktig data med ~1000 stjärnor / ~5000 kopplingar för att mäta FPS.
+  PROTOTYPE, throwaway. Answers the ticket "What should the galaxy look like: 2D or 3D?".
+  Three variants of the galaxy on the same page, switch with ?variant=A|B|C (or ← →).
+  ?data=large replaces real data with ~1000 stars / ~5000 connections to measure FPS.
 -->
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Galax-prototyp</title>
+<title>Galaxy prototype</title>
 <style>
   :root { --bg:#04050b; --panel:#0d1020ee; --text:#e6e9f5; --dim:#8b91ad; --line:#252a45; --accent:#ffd27a; }
   * { box-sizing:border-box; }
@@ -51,8 +51,8 @@
   <h1 id="title"></h1>
   <div class="sub" id="stats"></div>
   <div class="sub" id="hint"></div>
-  <label><input type="checkbox" id="showTests" checked> Visa teststjärnor</label>
-  <label><input type="checkbox" id="showPkgs" checked> Visa grannegalaxer (paket)</label>
+  <label><input type="checkbox" id="showTests" checked> Show test stars</label>
+  <label><input type="checkbox" id="showPkgs" checked> Show neighbour galaxies (packages)</label>
 </div>
 <div id="fps">– fps</div>
 <div id="panel"><button class="x" id="close">×</button><div id="panelBody"></div></div>
@@ -65,20 +65,20 @@ import ForceGraph3D from "https://esm.sh/3d-force-graph@1.80.3?external=three";
 import ForceGraph from "https://esm.sh/force-graph@1.52.1";
 
 // ---------- variant + data ----------
-const VARIANTS = { A: "3D-galax", B: "2D-stjärnkarta", C: "2D-flöde (startpunkt → vänster)" };
+const VARIANTS = { A: "3D galaxy", B: "2D star map", C: "2D flow (entry points → left)" };
 const params = new URLSearchParams(location.search);
 const variant = VARIANTS[params.get("variant")] ? params.get("variant") : "A";
-const bigData = params.get("data") === "stor";
+const bigData = params.get("data") === "large";
 
 function makeBig() {
-  const folders = Array.from({ length: 24 }, (_, i) => `src/del${i}`);
+  const folders = Array.from({ length: 24 }, (_, i) => `src/part${i}`);
   const nodes = [], links = [];
   for (let i = 0; i < 1000; i++) {
     const folder = folders[i % folders.length];
-    nodes.push({ id: `${folder}/fil${i}.ts`, folder, kind: i < 8 ? "start" : i % 9 === 0 ? "test" : "star",
-      planets: [{ name: `fn${i}`, kind: "funktion", type: "(x: number) => string" }], alsoUses: [] });
+    nodes.push({ id: `${folder}/file${i}.ts`, folder, kind: i < 8 ? "start" : i % 9 === 0 ? "test" : "star",
+      planets: [{ name: `fn${i}`, kind: "function", type: "(x: number) => string" }], alsoUses: [] });
   }
-  for (let p = 0; p < 12; p++) nodes.push({ id: `pkg:paket${p}`, folder: "(paket)", kind: "package", planets: [], alsoUses: [] });
+  for (let p = 0; p < 12; p++) nodes.push({ id: `pkg:package${p}`, folder: "(package)", kind: "package", planets: [], alsoUses: [] });
   while (links.length < 5000) {
     const a = nodes[Math.floor(Math.random() * 1000)];
     const sameFolder = Math.random() < 0.6;
@@ -87,11 +87,11 @@ function makeBig() {
     if (!b || b === a) continue;
     links.push({ source: a.id, target: b.id, names: ["fnX: (x: number) => string"] });
   }
-  return { project: "Låtsasprojekt (1000 stjärnor, 5000 kopplingar)", nodes, links };
+  return { project: "Fake project (1000 stars, 5000 connections)", nodes, links };
 }
-const RAW = bigData ? makeBig() : window.GALAX_DATA;
+const RAW = bigData ? makeBig() : window.GALAXY_DATA;
 
-// ---------- färger ----------
+// ---------- colours ----------
 const folders = [...new Set(RAW.nodes.filter(n => n.kind !== "package").map(n => n.folder))].sort();
 const hue = f => (folders.indexOf(f) * 137.5) % 360;
 const colorOf = n => n.kind === "package" ? "#7a5cff"
@@ -101,7 +101,7 @@ const colorOf = n => n.kind === "package" ? "#7a5cff"
 const sizeOf = n => n.kind === "start" ? 9 : n.kind === "package" ? 6 + Math.min(10, n.planets.length) : n.kind === "test" ? 1.2 : 2 + Math.min(6, n.planets.length);
 const shortName = id => id.startsWith("pkg:") ? id.slice(4) : id.split("/").pop();
 
-// ---------- filtrering ----------
+// ---------- filtering ----------
 function buildData() {
   const showTests = document.getElementById("showTests").checked;
   const showPkgs = document.getElementById("showPkgs").checked;
@@ -117,10 +117,10 @@ function buildData() {
 const c = k => RAW.nodes.filter(n => n.kind === k).length;
 document.getElementById("title").textContent = RAW.project;
 document.getElementById("stats").textContent =
-  `${c("star")} stjärnor · ${c("start")} startpunkter · ${c("test")} teststjärnor · ${c("package")} grannegalaxer · ${RAW.links.length} kopplingar`;
+  `${c("star")} stars · ${c("start")} entry points · ${c("test")} test stars · ${c("package")} neighbour galaxies · ${RAW.links.length} connections`;
 document.getElementById("hint").textContent = variant === "A"
-  ? "Dra för att rotera, scrolla för att zooma, klicka på en stjärna."
-  : "Dra för att panorera, scrolla för att zooma, klicka på en stjärna.";
+  ? "Drag to rotate, scroll to zoom, click a star."
+  : "Drag to pan, scroll to zoom, click a star.";
 
 // ---------- panel ----------
 let graph, selected = null, data;
@@ -133,16 +133,16 @@ function select(node) {
   const out = data.links.filter(l => l.source.id === node.id);
   const inn = data.links.filter(l => l.target.id === node.id);
   [...out.map(l => l.target), ...inn.map(l => l.source)].forEach(n => neighbours.add(n.id));
-  const kindTxt = { star: "Stjärna", start: "Startpunkt", test: "Teststjärna", package: "Grannegalax (paket)" }[node.kind];
+  const kindTxt = { star: "Star", start: "Entry point", test: "Test star", package: "Neighbour galaxy (package)" }[node.kind];
   const esc = s => String(s).replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
-  const linkList = (ls, side) => ls.length ? `<ul>${ls.map(l => `<li><a data-id="${esc(l[side].id)}">${esc(shortName(l[side].id))}</a><br>${l.names.map(x => `<code>${esc(x)}</code>`).join("<br>")}</li>`).join("")}</ul>` : `<div class="sub">Inga</div>`;
+  const linkList = (ls, side) => ls.length ? `<ul>${ls.map(l => `<li><a data-id="${esc(l[side].id)}">${esc(shortName(l[side].id))}</a><br>${l.names.map(x => `<code>${esc(x)}</code>`).join("<br>")}</li>`).join("")}</ul>` : `<div class="sub">None</div>`;
   document.getElementById("panelBody").innerHTML = `
     <h2>${esc(node.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt}</span>
-    <h3>${node.kind === "package" ? "Det kodbasen använder härifrån" : "Planeter"} (${node.planets.length})</h3>
-    ${node.planets.length ? `<ul>${node.planets.map(p => `<li><code>${esc(p.name)}</code><span class="k">${esc(p.kind)}</span>${p.type ? `<br><code>${esc(p.type)}</code>` : ""}</li>`).join("")}</ul>` : `<div class="sub">Inga exporter</div>`}
-    <h3>Använder (${out.length})</h3>${linkList(out, "target")}
-    <h3>Används av (${inn.length})</h3>${linkList(inn, "source")}
-    ${node.alsoUses?.length ? `<h3>Använder även</h3><ul>${node.alsoUses.map(a => `<li><code>${esc(a)}</code></li>`).join("")}</ul>` : ""}`;
+    <h3>${node.kind === "package" ? "What the codebase uses from here" : "Planets"} (${node.planets.length})</h3>
+    ${node.planets.length ? `<ul>${node.planets.map(p => `<li><code>${esc(p.name)}</code><span class="k">${esc(p.kind)}</span>${p.type ? `<br><code>${esc(p.type)}</code>` : ""}</li>`).join("")}</ul>` : `<div class="sub">No exports</div>`}
+    <h3>Uses (${out.length})</h3>${linkList(out, "target")}
+    <h3>Used by (${inn.length})</h3>${linkList(inn, "source")}
+    ${node.alsoUses?.length ? `<h3>Also uses</h3><ul>${node.alsoUses.map(a => `<li><code>${esc(a)}</code></li>`).join("")}</ul>` : ""}`;
   panel.classList.add("open");
   panel.querySelectorAll("a[data-id]").forEach(a => a.onclick = () => { const n = data.nodes.find(x => x.id === a.dataset.id); focus(n); select(n); });
   refresh();
@@ -177,19 +177,19 @@ function variantA(el) {
     .linkDirectionalParticleSpeed(0.006)
     .onNodeClick(n => { focus(n); select(n); })
     .onBackgroundClick(() => select(null));
-  // grannegalaxer långt ut, mappar som klumpar
+  // neighbour galaxies far out, folders as clusters
   g.d3Force("charge").strength(n => n.kind === "package" ? -400 : -40);
   g.d3Force("link").distance(l => l.target.kind === "package" ? 260 : 40).strength(l => l.target.kind === "package" ? 0.02 : 0.25);
   const bloom = new UnrealBloomPass(); bloom.strength = 0.9; bloom.radius = 0.4; bloom.threshold = 0.05;
   g.postProcessingComposer().addPass(bloom);
-  // stjärnhimmel i bakgrunden
+  // starry sky in the background
   const pts = new Float32Array(3000 * 3); for (let i = 0; i < pts.length; i++) pts[i] = (Math.random() - 0.5) * 6000;
   const sky = new THREE.BufferGeometry(); sky.setAttribute("position", new THREE.BufferAttribute(pts, 3));
   g.scene().add(new THREE.Points(sky, new THREE.PointsMaterial({ color: 0x8890b0, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.6 })));
   return g;
 }
 
-// ---------- variant B: 2D stjärnkarta med mapp-klumpar ----------
+// ---------- variant B: 2D star map with folder clusters ----------
 function folderForce(strength = 0.08) {
   let nodes; const f = alpha => {
     const cent = {};
@@ -229,7 +229,7 @@ function variantB(el) {
   g.d3Force("folder", folderForce());
   g.d3Force("charge").strength(n => n.kind === "package" ? -300 : -25);
   g.d3Force("link").distance(l => l.target.kind === "package" ? 220 : 30).strength(l => l.target.kind === "package" ? 0.02 : 0.15);
-  // mappnamn som stora, svaga etiketter under stjärnorna
+  // folder names as large, faint labels under the stars
   g.onRenderFramePre((ctx, scale) => {
     const cent = {};
     for (const n of data.nodes) { if (n.kind === "package" || n.x == null) continue; const c = cent[n.folder] ??= { x: 0, y: 0, k: 0 }; c.x += n.x; c.y += n.y; c.k++; }
@@ -239,7 +239,7 @@ function variantB(el) {
   return g;
 }
 
-// ---------- variant C: 2D flöde, lager från startpunkter ----------
+// ---------- variant C: 2D flow, layers from entry points ----------
 function variantC(el) {
   const g = base2D(el).dagMode("lr").dagLevelDistance(90).onDagError(() => {});
   g.d3Force("charge").strength(-30);
@@ -278,9 +278,9 @@ render();
 
 // ---------- FPS ----------
 let frames = 0, last = performance.now();
-(function tick(t) { frames++; if (t - last > 1000) { document.getElementById("fps").textContent = `${Math.round(frames * 1000 / (t - last))} fps${bigData ? " · stor data" : ""}`; frames = 0; last = t; } requestAnimationFrame(tick); })(performance.now());
+(function tick(t) { frames++; if (t - last > 1000) { document.getElementById("fps").textContent = `${Math.round(frames * 1000 / (t - last))} fps${bigData ? " · large data" : ""}`; frames = 0; last = t; } requestAnimationFrame(tick); })(performance.now());
 
-// ---------- variant-växlare (prototyp-verktyg, inte en del av designen) ----------
+// ---------- variant switcher (prototype tool, not part of the design) ----------
 const keys = Object.keys(VARIANTS);
 document.getElementById("vlabel").textContent = `${variant} (${VARIANTS[variant]})`;
 const go = d => { const i = (keys.indexOf(variant) + d + keys.length) % keys.length; params.set("variant", keys[i]); location.search = params.toString(); };
