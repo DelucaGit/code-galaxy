@@ -1,7 +1,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
-import type { Connection, Galaxy, Star } from "../galaxy.js";
+import type { Connection, Galaxy, Star, StarKind } from "../galaxy.js";
+import { formatImportedName, type ImportedName } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule, readGalaxignore, type Galaxignore } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
 import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
@@ -9,8 +10,11 @@ import { planetsOf } from "./planets.js";
 import { starKindRule } from "./star-kind.js";
 
 /** File types that become stars. */
-const CODE_FILES = "**/*.{ts,tsx,js,jsx,mjs,cjs}";
-const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+const CODE_FILES = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
+const CODE_FILE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+/** Declaration files for .mts/.cts modules, which never become stars. (A `.d.ts` file does.) */
+const MODULE_DECLARATION_FILES = "**/*.d.{mts,cts}";
+const MODULE_DECLARATION_FILE = /\.d\.(mts|cts)$/;
 
 /** Imports of these files become a star's "Also uses", never stars or connections. */
 const ALSO_USES_FILE = /\.(css|scss|sass|less|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|json)$/i;
@@ -69,7 +73,7 @@ export async function readGalaxy(folder: string, options: ReadOptions = {}): Pro
   if (galaxy.stars.length === 0) {
     return {
       kind: "no-code",
-      message: `No TypeScript or JavaScript files (.ts, .tsx, .js, .jsx, .mjs, .cjs) were found in ${root}, so there is no galaxy to show.`,
+      message: `No TypeScript or JavaScript files (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs) were found in ${root}, so there is no galaxy to show.`,
     };
   }
   return { kind: "galaxy", galaxy };
@@ -87,6 +91,7 @@ async function readCodebase(
     : new Project({ compilerOptions: DEFAULT_COMPILER_OPTIONS, skipAddingFilesFromTsConfig: true });
   project.addSourceFilesAtPaths([
     `${toPosix(root)}/${CODE_FILES}`,
+    `!${toPosix(root)}/${MODULE_DECLARATION_FILES}`,
     ...ALWAYS_HIDDEN.map((name) => `!${toPosix(root)}/**/${name}/**`),
   ]);
 
@@ -100,7 +105,7 @@ async function readCodebase(
   const stars: Star[] = files.map((file, index) => {
     const id = fileIds[index]!;
     const slash = id.lastIndexOf("/");
-    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: [], alsoUses: [] };
+    return newStar(id, slash === -1 ? "." : id.slice(0, slash), kindOf(id));
   });
 
   const starIds = new Set(stars.map((star) => star.id));
@@ -114,18 +119,19 @@ async function readCodebase(
     if (!packageName || isHiddenPackage(packageName)) return undefined;
     const id = `${NEIGHBOUR_GALAXY_PREFIX}${packageName}`;
     if (!neighbourGalaxies.has(id)) {
-      neighbourGalaxies.set(id, { id, folder: id, kind: "neighbour-galaxy", planets: [], alsoUses: [] });
+      neighbourGalaxies.set(id, newStar(id, id, "neighbour-galaxy"));
       starIds.add(id);
     }
     return id;
   };
 
-  const connections: Connection[] = [];
+  /** Each connection with the names that flow across it, kept as `{ name, type }` until the galaxy data is made. */
+  const connections: { connection: Connection; names: ImportedName[] }[] = [];
   await reportProgress(onProgress, 0, files.length);
   for (const [index, file] of files.entries()) {
     const from = idOf(file);
     stars[index]!.planets = planetsOf(file);
-    const byTarget = new Map<string, Connection>();
+    const byTarget = new Map<string, (typeof connections)[number]>();
     for (const reference of moduleReferencesOf(file)) {
       const { specifier } = reference;
       if (ALSO_USES_FILE.test(specifier)) {
@@ -135,29 +141,37 @@ async function readCodebase(
       }
       const to = targetOf(reference);
       if (!to || !starIds.has(to) || to === from) continue;
-      let connection = byTarget.get(to);
-      if (!connection) {
-        connection = { from, to, names: [] };
-        byTarget.set(to, connection);
-        connections.push(connection);
+      let entry = byTarget.get(to);
+      if (!entry) {
+        entry = { connection: { from, to, names: [] }, names: [] };
+        byTarget.set(to, entry);
+        connections.push(entry);
       }
-      for (const name of reference.names()) if (!connection.names.includes(name)) connection.names.push(name);
+      for (const imported of reference.names()) {
+        const text = formatImportedName(imported);
+        if (entry.connection.names.includes(text)) continue;
+        entry.connection.names.push(text);
+        entry.names.push(imported);
+      }
     }
     await reportProgress(onProgress, index + 1, files.length);
   }
 
   // What the codebase uses from a package becomes the neighbour galaxy's planets.
-  for (const connection of connections) {
+  for (const { connection, names } of connections) {
     const galaxy = neighbourGalaxies.get(connection.to);
     if (!galaxy) continue;
-    for (const name of connection.names) {
-      const [planetName, ...type] = name.split(": ");
-      if (galaxy.planets.some((planet) => planet.name === planetName)) continue;
-      galaxy.planets.push({ name: planetName!, kind: "import", type: type.join(": ") });
+    for (const { name, type } of names) {
+      if (galaxy.planets.some((planet) => planet.name === name)) continue;
+      galaxy.planets.push({ name, kind: "import", type });
     }
   }
 
-  return { project: basename(root), stars: [...stars, ...neighbourGalaxies.values()], connections };
+  return {
+    project: basename(root),
+    stars: [...stars, ...neighbourGalaxies.values()],
+    connections: connections.map(({ connection }) => connection),
+  };
 }
 
 /** Tells the listener how far reading has come, then lets the event loop run so a terminal can show it. */
@@ -165,6 +179,11 @@ async function reportProgress(onProgress: ReadOptions["onProgress"], read: numbe
   if (!onProgress) return;
   onProgress(read, total);
   await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** A star without planets or also-uses files yet; those are filled in while the files are read. */
+function newStar(id: string, folder: string, kind: StarKind): Star {
+  return { id, folder, kind, planets: [], alsoUses: [] };
 }
 
 /** Subfolders (relative, with "/") that have their own tsconfig.json; the search stops at the first one on each path. */
@@ -193,7 +212,7 @@ function hasCodeOutside(root: string, subfolders: string[], galaxignore: Galaxig
         if (ALWAYS_HIDDEN.includes(entry.name) || subfolders.includes(id) || isHidden(`${id}/`)) return false;
         return visit(path);
       }
-      return CODE_FILE.test(entry.name) && !isHidden(id);
+      return CODE_FILE.test(entry.name) && !MODULE_DECLARATION_FILE.test(entry.name) && !isHidden(id);
     });
   return visit(root);
 }

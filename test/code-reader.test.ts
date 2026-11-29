@@ -84,6 +84,37 @@ describe("code reader connections", () => {
     ]);
     expect(galaxy.stars.some((s) => s.id === "pkg:express" && s.kind === "neighbour-galaxy")).toBe(true);
   });
+
+  it("makes stars and connections of .mts and .cts files, but not of .d.mts and .d.cts declaration files", async () => {
+    const root = project({
+      "src/main.mts": 'import { add } from "./math.cjs";\nimport { greet } from "./greet.mjs";\nimport type { Shape } from "./shape.d.mts";\nexport const shape: Shape = { add, greet };\n',
+      "src/math.cts": "export function add(a: number, b: number) { return a + b; }\n",
+      "src/greet.mts": "export function greet() { return 'hi'; }\n",
+      "src/shape.d.mts": "export type Shape = { add: unknown; greet: unknown };\n",
+      "src/legacy.d.cts": "export type Legacy = string;\n",
+      "src/main.test.mts": 'import { add } from "./math.cjs";\nconsole.log(add(1, 2));\n',
+      "src/main.spec.cts": 'import { add } from "./math.cjs";\nconsole.log(add(1, 2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((s) => s.id).sort()).toEqual([
+      "src/greet.mts",
+      "src/main.mts",
+      "src/main.spec.cts",
+      "src/main.test.mts",
+      "src/math.cts",
+    ]);
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort()).toEqual([
+      "src/main.mts -> src/greet.mts",
+      "src/main.mts -> src/math.cts",
+      "src/main.spec.cts -> src/math.cts",
+      "src/main.test.mts -> src/math.cts",
+    ]);
+    const kindOf = (id: string) => galaxy.stars.find((s) => s.id === id)?.kind;
+    expect(kindOf("src/main.test.mts")).toBe("test-star");
+    expect(kindOf("src/main.spec.cts")).toBe("test-star");
+  });
 });
 
 describe("code reader with a tsconfig.json", () => {
