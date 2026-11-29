@@ -1,7 +1,7 @@
 {
-  "name": "galax-prototype",
+  "name": "galaxy-prototype",
   "private": true,
-  "description": "PROTOTYP, slängbar. Svarar på: hur ska galaxen se ut, 2D eller 3D?",
+  "description": "PROTOTYPE, throwaway. Answers: what should the galaxy look like, 2D or 3D?",
   "type": "module",
   "scripts": {
     "extract": "node extract.mjs",
