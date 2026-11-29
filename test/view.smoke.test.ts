@@ -7,7 +7,7 @@ import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
 import type { SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 
 const smallGalaxy: Galaxy = {
-  project: "smoke-test",
+  codebase: "smoke-test",
   stars: [
     { id: "src/main.ts", folder: "src", kind: "entry-point", planets: [], alsoUses: [] },
     {
@@ -31,10 +31,10 @@ const smallGalaxy: Galaxy = {
     },
   ],
   connections: [
-    { from: "src/main.ts", to: "src/components/Button.tsx", names: [] },
-    { from: "src/components/Button.tsx", to: "src/lib/math.ts", names: ["add: (a: number, b: number) => number"] },
-    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", names: [] },
-    { from: "src/components/Button.tsx", to: "pkg:react", names: ["useState: any"] },
+    { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [] },
+    { from: "src/components/Button.tsx", to: "src/lib/math.ts", dataFlow: ["add: (a: number, b: number) => number"] },
+    { from: "src/lib/math.test.ts", to: "src/lib/math.ts", dataFlow: [] },
+    { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"] },
   ],
 };
 

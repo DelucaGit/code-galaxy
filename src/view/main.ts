@@ -9,7 +9,7 @@ import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.j
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
 /** The library replaces source and target ids with the star objects once the layout starts. */
-type GraphConnection = { source: string | GraphStar; target: string | GraphStar; names: string[] };
+type GraphConnection = { source: string | GraphStar; target: string | GraphStar; dataFlow: string[] };
 
 const BLOOM = 0.9;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
@@ -63,10 +63,10 @@ class StarSelection {
   }
 }
 
-/** Project name and how big the galaxy is. */
+/** Codebase name and how big the galaxy is. */
 function showOverview(galaxy: Galaxy): void {
-  document.title = `${galaxy.project} · Code Galaxy`;
-  document.getElementById("title")!.textContent = galaxy.project;
+  document.title = `${galaxy.codebase} · Code Galaxy`;
+  document.getElementById("title")!.textContent = galaxy.codebase;
   const count = (kind: Star["kind"]) => galaxy.stars.filter((star) => star.kind === kind).length;
   document.getElementById("stats")!.textContent = [
     counted(galaxy.stars.length - count("neighbour-galaxy"), "star", "stars"),
@@ -101,7 +101,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
   const colourOf = folderColours(galaxy.stars);
   const glow = glowTexture();
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
-  const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, names: c.names }));
+  const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, dataFlow: c.dataFlow }));
 
   let zoomedToFit = false;
   let hoveredConnection: GraphConnection | null = null;
@@ -229,7 +229,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
           .filter((connection) => endId(connection[other]) === star.id && ids.has(endId(connection[side])))
           .map((connection) => {
             const id = endId(connection[side]);
-            return { id, kind: stars.find((candidate) => candidate.id === id)?.kind ?? "star", names: connection.names };
+            return { id, kind: stars.find((candidate) => candidate.id === id)?.kind ?? "star", dataFlow: connection.dataFlow };
           });
       panel.show(star, connectionsTo(selection.usesIds, "target", "source"), connectionsTo(selection.usedByIds, "source", "target"));
     } else {
@@ -378,7 +378,7 @@ function connectionLabel(connection: GraphConnection): HTMLElement {
   heading.textContent = `${nameOf(endId(connection.source))} → ${nameOf(endId(connection.target))}`;
   heading.style.color = "#8b91ad";
   label.append(heading);
-  for (const name of connection.names) {
+  for (const name of connection.dataFlow) {
     const line = document.createElement("div");
     line.textContent = name;
     label.append(line);

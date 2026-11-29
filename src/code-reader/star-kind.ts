@@ -8,14 +8,14 @@ const NEXT_APP_FILES = new Set(["page", "layout", "route", "loading", "error", "
 /** Extensions a source star can have, tried in this order when mapping build output back to source. */
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx"];
 
-/** The tsconfig's output and source folders (absolute or relative to the project root). */
+/** The tsconfig's output and source folders (absolute or relative to the codebase root). */
 export interface BuildFolders {
   outDir?: string;
   rootDir?: string;
 }
 
 /**
- * Decides the kind of a star from its path (relative to the project root, with "/").
+ * Decides the kind of a star from its path (relative to the codebase root, with "/").
  * `starIds` are all stars of the codebase, so that package.json paths into build output can be mapped back to them.
  * Neighbour galaxies are not decided here.
  */
@@ -83,7 +83,7 @@ function sourceStarOf(path: string, starIds: ReadonlySet<string>, outDir: string
   return undefined;
 }
 
-/** A tsconfig folder as a path relative to the project root, with "/" and no trailing slash. */
+/** A tsconfig folder as a path relative to the codebase root, with "/" and no trailing slash. */
 function folderId(root: string, folder: string | undefined): string | undefined {
   if (folder === undefined) return undefined;
   const relativePath = isAbsolute(folder) ? relative(root, folder) : folder;

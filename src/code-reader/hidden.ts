@@ -7,14 +7,14 @@ export const ALWAYS_HIDDEN = ["node_modules", "dist", "out", ".next", ".git"];
 
 /**
  * Builds the rule that decides whether a file is hidden.
- * Takes a path relative to the project root, with forward slashes (a trailing slash means a folder).
+ * Takes a path relative to the codebase root, with forward slashes (a trailing slash means a folder).
  *
  * Hidden are: the ALWAYS_HIDDEN folders, everything matched by `.gitignore` files (as git reads
  * them: each file's patterns apply relative to its own folder, deeper files win, and nothing inside
  * an ignored folder comes back), and everything matched by `galaxignoreFileLines` (the file lines of the
  * root `.galaxignore`, from `readGalaxignore`).
- * When the project is a subfolder of a git repo, the `.gitignore` files between the repo root and
- * the project count too; nothing above the repo root (or above the project, outside a repo) is read.
+ * When the codebase is a subfolder of a git repo, the `.gitignore` files between the repo root and
+ * the codebase count too; nothing above the repo root (or above the codebase, outside a repo) is read.
  */
 export function hiddenFileRule(root: string, galaxignoreFileLines: string[]): (relativePath: string) => boolean {
   const alwaysHidden = ignore().add(ALWAYS_HIDDEN.map((name) => `${name}/`));

@@ -125,8 +125,8 @@ async function readCodebase(
     return id;
   };
 
-  /** Each connection with the names that flow across it, kept as `{ name, type }` until the galaxy data is made. */
-  const connections: { connection: Connection; names: ImportedName[] }[] = [];
+  /** Each connection with the names it imports, kept as `{ name, type }` until the galaxy data is made. */
+  const connections: { connection: Connection; importedNames: ImportedName[] }[] = [];
   await reportProgress(onProgress, 0, files.length);
   for (const [index, file] of files.entries()) {
     const from = idOf(file);
@@ -143,32 +143,32 @@ async function readCodebase(
       if (!to || !starIds.has(to) || to === from) continue;
       let entry = byTarget.get(to);
       if (!entry) {
-        entry = { connection: { from, to, names: [] }, names: [] };
+        entry = { connection: { from, to, dataFlow: [] }, importedNames: [] };
         byTarget.set(to, entry);
         connections.push(entry);
       }
       for (const imported of reference.names()) {
         const text = formatImportedName(imported);
-        if (entry.connection.names.includes(text)) continue;
-        entry.connection.names.push(text);
-        entry.names.push(imported);
+        if (entry.connection.dataFlow.includes(text)) continue;
+        entry.connection.dataFlow.push(text);
+        entry.importedNames.push(imported);
       }
     }
     await reportProgress(onProgress, index + 1, files.length);
   }
 
   // What the codebase uses from a package becomes the neighbour galaxy's planets.
-  for (const { connection, names } of connections) {
+  for (const { connection, importedNames } of connections) {
     const galaxy = neighbourGalaxies.get(connection.to);
     if (!galaxy) continue;
-    for (const { name, type } of names) {
+    for (const { name, type } of importedNames) {
       if (galaxy.planets.some((planet) => planet.name === name)) continue;
       galaxy.planets.push({ name, kind: "import", type });
     }
   }
 
   return {
-    project: basename(root),
+    codebase: basename(root),
     stars: [...stars, ...neighbourGalaxies.values()],
     connections: connections.map(({ connection }) => connection),
   };

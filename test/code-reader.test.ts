@@ -75,7 +75,7 @@ describe("code reader connections", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.names.map((n) => n.split(": ")[0]).join(", ")}`).sort();
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.dataFlow.map((n) => n.split(": ")[0]).join(", ")}`).sort();
     expect(connections).toEqual([
       "src/main.cjs -> pkg:express: express",
       "src/main.cjs -> src/greet.mjs: greet",
@@ -437,9 +437,9 @@ describe("code reader test stars", () => {
 });
 
 describe("code reader data flow", () => {
-  /** The names on the connection between two stars. */
+  /** The data flow on the connection between two stars. */
   function namesOn(galaxy: Galaxy, from: string, to: string): string[] | undefined {
-    return galaxy.connections.find((c) => c.from === from && c.to === to)?.names;
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.dataFlow;
   }
 
   it("labels a connection with each imported name and its type, functions as signatures", async () => {
@@ -494,7 +494,7 @@ describe("code reader data flow", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.names.join(", ")}`).sort();
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.dataFlow.join(", ")}`).sort();
     expect(connections).toEqual([
       "src/lib/index.ts -> src/lib/math.ts: add: (a: number, b: number) => number",
       "src/main.ts -> src/lib/index.ts: add: (a: number, b: number) => number",

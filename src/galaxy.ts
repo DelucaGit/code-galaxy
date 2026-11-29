@@ -17,9 +17,9 @@ export type Planet = {
 };
 
 export type Star = {
-  /** Path relative to the project root (always with "/"), or "pkg:<package name>" for neighbour galaxies. */
+  /** Path relative to the codebase root (always with "/"), or "pkg:<package name>" for neighbour galaxies. */
   id: string;
-  /** Folder of the star relative to the project root ("." for the root). A neighbour galaxy has no folder and uses its id. */
+  /** Folder of the star relative to the codebase root ("." for the root). A neighbour galaxy has no folder and uses its id. */
   folder: string;
   kind: StarKind;
   planets: Planet[];
@@ -31,11 +31,11 @@ export type Connection = {
   from: string;
   to: string;
   /** Imported names as "name: type". */
-  names: string[];
+  dataFlow: string[];
 };
 
 export type Galaxy = {
-  project: string;
+  codebase: string;
   stars: Star[];
   connections: Connection[];
 };

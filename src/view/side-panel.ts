@@ -1,8 +1,8 @@
 import type { Planet, Star } from "../galaxy.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
-/** One connection as the side panel lists it: the star at the other end and the names that flow across. */
-export type PanelConnection = { id: string; kind: Star["kind"]; names: string[] };
+/** One connection as the side panel lists it: the star at the other end and the data that flows across. */
+export type PanelConnection = { id: string; kind: Star["kind"]; dataFlow: string[] };
 
 export type SidePanel = {
   show(star: Star, uses: PanelConnection[], usedBy: PanelConnection[]): void;
@@ -60,7 +60,7 @@ export function createSidePanel(
         handlers.onNavigate(connection.id);
       });
       item.append(anchor, " ", el("span", "sub", STAR_KIND_STYLE[connection.kind].label));
-      for (const name of connection.names) item.append(el("br"), el("code", undefined, name));
+      for (const name of connection.dataFlow) item.append(el("br"), el("code", undefined, name));
       return item;
     });
   };
