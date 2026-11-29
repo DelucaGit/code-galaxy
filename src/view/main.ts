@@ -184,11 +184,16 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     },
     onClose: () => select(null),
   });
-  /** The 3D area shrinks by the panel's width, so the selected star is not hidden behind it. */
+  /**
+   * The 3D area shrinks so the selected star is not hidden behind the panel: by its width in wide windows,
+   * by its height in narrow ones, where the panel is a bottom sheet (see index.html).
+   */
   const fitToWindow = () => {
-    const panelWidth = selection.star && !panelElement.hidden ? panelElement.offsetWidth + 24 : 0;
-    const width = window.innerWidth > 800 ? window.innerWidth - panelWidth : window.innerWidth;
-    graph.width(width).height(window.innerHeight);
+    const panelOpen = Boolean(selection.star) && !panelElement.hidden;
+    const narrow = window.innerWidth <= 800;
+    const width = panelOpen && !narrow ? window.innerWidth - panelElement.offsetWidth - 24 : window.innerWidth;
+    const height = panelOpen && narrow ? window.innerHeight - panelElement.offsetHeight - 24 : window.innerHeight;
+    graph.width(width).height(height);
   };
   window.addEventListener("resize", fitToWindow);
   window.addEventListener("keydown", (event) => event.key === "Escape" && select(null));

@@ -167,6 +167,21 @@ describe("galaxy view (smoke)", () => {
     const panelBox = (await panel.boundingBox())!;
     expect(star.x).toBeLessThan(panelBox.x);
 
+    // In a narrow window the panel does not cover the selected star either.
+    await page.setViewportSize({ width: 600, height: 800 });
+    await page.waitForTimeout(500);
+    const narrowStar = (await starOnScreen("src/components/Button.tsx"))!;
+    const narrowPanelBox = (await panel.boundingBox())!;
+    const covered =
+      narrowStar.x >= narrowPanelBox.x &&
+      narrowStar.x <= narrowPanelBox.x + narrowPanelBox.width &&
+      narrowStar.y >= narrowPanelBox.y &&
+      narrowStar.y <= narrowPanelBox.y + narrowPanelBox.height;
+    expect(covered).toBe(false);
+    expect(narrowStar.y).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(500);
+
     // The selected star's connections light up: the gold line to math.ts is near full brightness, not faint.
     const usesMidpoint = await page.evaluate(() =>
       (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),

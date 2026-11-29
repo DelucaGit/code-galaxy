@@ -18,6 +18,8 @@
   code { font:12px ui-monospace, monospace; color:#b9c3ff; word-break:break-word; }
   .sub { color:var(--dim); font-size:12px; }
   #side-panel { position:fixed; top:12px; right:12px; bottom:12px; width:390px; max-width:calc(100vw - 24px); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; z-index:3; }
+  /* Narrow windows: the panel is a bottom sheet, and the 3D area sits above it. */
+  @media (max-width: 800px) { #side-panel { top:auto; left:12px; width:auto; max-width:none; height:45vh; } }
   #side-panel h2 { margin:0 28px 2px 0; font-size:15px; word-break:break-all; }
   #side-panel .path { word-break:break-all; }
   #side-panel h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 4px; }
