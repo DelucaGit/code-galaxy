@@ -1,6 +1,6 @@
-import type { LineRange, Star } from "../galaxy.js";
+import type { Star } from "../galaxy.js";
 import { highlightedLines } from "./highlight.js";
-import type { Direction } from "./solar-system.js";
+import type { Direction, TonedLineRange } from "./solar-system.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 export type CodeView = {
@@ -8,13 +8,13 @@ export type CodeView = {
   show(star: Star): void;
   hide(): void;
   /**
-   * Lights up these lines (1-based, inclusive) and scrolls the first range into view; an empty list clears it.
-   * The tone is their connection's direction: gold for "uses", blue for "used-by".
-   * Lines asked for before the code has loaded are lit up once it has.
+   * Lights up these lines (1-based, inclusive), each range in its own tone (its connection's direction: gold for
+   * "uses", blue for "used-by"), and scrolls the first lit line into view; an empty list clears it.
+   * A line in ranges of both tones takes the first one's. Lines asked for before the code has loaded are lit up once it has.
    */
-  highlightLines(ranges: LineRange[], tone?: Direction): void;
-  /** The line numbers currently lit up, in order. */
-  highlightedLines(): number[];
+  highlightLines(ranges: TonedLineRange[]): void;
+  /** The lines currently lit up, in order, with their tone. */
+  highlightedLines(): Array<{ line: number; tone: Direction }>;
 };
 
 /**
@@ -32,16 +32,22 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
   element.append(el("header", "code-header", title, close), body);
 
   let lines: HTMLElement[] = [];
-  let highlight: { ranges: LineRange[]; tone: Direction } = { ranges: [], tone: "uses" };
+  let highlight: TonedLineRange[] = [];
   /** Counts the stars shown, so a late answer for an earlier star is ignored. */
   let shown = 0;
 
   const applyHighlight = () => {
-    const lit = new Set<number>();
-    for (const range of highlight.ranges) for (let line = range.start; line <= range.end; line++) lit.add(line);
-    lines.forEach((line, index) => line.classList.toggle("is-highlighted", lit.has(index + 1)));
-    body.dataset.tone = highlight.tone;
-    const first = highlight.ranges.length ? lines[Math.min(...highlight.ranges.map((range) => range.start)) - 1] : undefined;
+    const lit = new Map<number, Direction>();
+    for (const range of highlight) {
+      for (let line = range.start; line <= range.end; line++) if (!lit.has(line)) lit.set(line, range.tone);
+    }
+    lines.forEach((line, index) => {
+      const tone = lit.get(index + 1);
+      line.classList.toggle("is-highlighted", tone !== undefined);
+      if (tone) line.dataset.tone = tone;
+      else delete line.dataset.tone;
+    });
+    const first = lit.size ? lines[Math.min(...lit.keys()) - 1] : undefined;
     if (first) body.scrollTop = Math.max(0, first.offsetTop - body.clientHeight / 3);
   };
 
@@ -66,7 +72,7 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
       const current = ++shown;
       title.textContent = `${star.id} · ${STAR_KIND_STYLE[star.kind].label}`;
       title.title = star.id;
-      highlight = { ranges: [], tone: "uses" };
+      highlight = [];
       showMessage("Loading the code…");
       element.hidden = false;
       fetch(`source?star=${encodeURIComponent(star.id)}`)
@@ -83,12 +89,14 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
       shown++;
       element.hidden = true;
     },
-    highlightLines(ranges, tone = "uses") {
-      highlight = { ranges, tone };
+    highlightLines(ranges) {
+      highlight = ranges;
       applyHighlight();
     },
     highlightedLines() {
-      return lines.flatMap((line, index) => (line.classList.contains("is-highlighted") ? [index + 1] : []));
+      return lines.flatMap((line, index) =>
+        line.classList.contains("is-highlighted") ? [{ line: index + 1, tone: line.dataset.tone as Direction }] : [],
+      );
     },
   };
 }

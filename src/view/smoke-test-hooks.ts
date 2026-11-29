@@ -15,7 +15,7 @@
  *
  * The code view is `#code-view`: a `.code-header` ("path · kind") and one `.code-line` per line of the file,
  * each with a `.line-number` and a `.line-text` of Prism `.token` spans. Lit-up lines have `.is-highlighted`,
- * and `.code-body[data-tone]` says their colour ("uses" gold, "used-by" blue).
+ * and their `data-tone` says their colour ("uses" gold, "used-by" blue).
  *
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
@@ -23,19 +23,26 @@
 /** A point in page pixels, as the graph library's graph2ScreenCoords returns it. */
 export type ScreenPoint = { x: number; y: number };
 
+export type PlanetColour = "gold" | "blue" | "gold and blue";
+
 export interface SmokeTestHooks {
   /** Where a star is on screen, or null when no star has that id. */
   starOnScreen(id: string): ScreenPoint | null;
-  /** The planets of the open solar system: each planet's star id and colour ("gold" uses, "blue" used by). Empty when no star is selected. */
-  planets(): Array<{ id: string; colour: "gold" | "blue" }>;
+  /**
+   * The planets of the open solar system: each planet's star id and colour ("gold" uses, "blue" used by,
+   * "gold and blue" for an import cycle). Empty when no star is selected.
+   */
+  planets(): Array<{ id: string; colour: PlanetColour }>;
   /** Where a planet of the open solar system (by its star id) is on screen, or null when there is no such planet. */
   planetOnScreen(id: string): ScreenPoint | null;
-  /** Where the middle of the line from the selected star to a planet (by its star id) is on screen, or null. */
+  /** Where the middle of the (first) line from the selected star to a planet (by its star id) is on screen, or null. */
   planetLineMidpointOnScreen(id: string): ScreenPoint | null;
-  /** Where the middle of a connection (by its index in the graph data) is on screen. */
+  /** Where the middle of each line from the selected star to a planet is on screen, with its colour; empty for no such planet. */
+  planetLineMidpointsOnScreen(id: string): Array<{ colour: "gold" | "blue"; point: ScreenPoint }>;
+  /** Where the middle of a connection (by its index in the graph data) is on screen, along its curve when it is bent. */
   connectionMidpointOnScreen(index: number): ScreenPoint;
-  /** The line numbers (1-based) lit up in the code view, in order; empty when none are. */
-  highlightedCodeLines(): number[];
+  /** The lines (1-based) lit up in the code view, in order, each with its tone; empty when none are. */
+  highlightedCodeLines(): Array<{ line: number; tone: "uses" | "used-by" }>;
   /** Each star's position in the 3D layout, by star id. */
   starPositions(): Record<string, [number, number, number]>;
   /** A star's drawn size in the 3D layout, or null when no star has that id. */

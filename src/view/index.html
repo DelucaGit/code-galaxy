@@ -33,8 +33,8 @@
   #code-view .line-text { padding-right:16px; }
   #code-view .code-line.is-highlighted { background:#ffcf7a24; box-shadow:inset 3px 0 var(--uses); }
   #code-view .code-line.is-highlighted .line-number { background:#2a2618; color:var(--uses); }
-  #code-view [data-tone="used-by"] .code-line.is-highlighted { background:#7ab8ff24; box-shadow:inset 3px 0 var(--used-by); }
-  #code-view [data-tone="used-by"] .code-line.is-highlighted .line-number { background:#18213a; color:var(--used-by); }
+  #code-view .code-line.is-highlighted[data-tone="used-by"] { background:#7ab8ff24; box-shadow:inset 3px 0 var(--used-by); }
+  #code-view .code-line.is-highlighted[data-tone="used-by"] .line-number { background:#18213a; color:var(--used-by); }
   /* Token colours: a dark default until the colour theme (#17). */
   #code-view .token.comment, #code-view .token.prolog, #code-view .token.doctype { color:#637199; font-style:italic; }
   #code-view .token.keyword, #code-view .token.module, #code-view .token.control-flow { color:#c792ea; }

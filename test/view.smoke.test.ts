@@ -175,8 +175,6 @@ describe("galaxy view (smoke)", () => {
     const planets = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).planets());
     const planetOnScreen = (id: string) =>
       page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetOnScreen(id), id);
-    const planetLineMidpoint = (id: string) =>
-      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLineMidpointOnScreen(id), id);
     const planetTip = page.locator("#planet-tip");
     /** Planets keep orbiting, so keep moving onto the point until the planet tooltip shows the expected text. */
     const hoverUntilTip = async (pointOf: () => Promise<ScreenPoint | null>, expected: string) => {
@@ -219,10 +217,10 @@ describe("galaxy view (smoke)", () => {
     await clickStar("src/components/Button.tsx");
     await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
-    // Planets: math.ts is used (and uses Button.tsx back, an import cycle: one gold planet), main.ts uses it.
+    // Planets: math.ts is used and uses Button.tsx back (an import cycle: one planet in both colours), main.ts uses it.
     // The neighbour galaxy react is never a planet.
     expect(await planets()).toEqual([
-      { id: "src/lib/math.ts", colour: "gold" },
+      { id: "src/lib/math.ts", colour: "gold and blue" },
       { id: "src/main.ts", colour: "blue" },
     ]);
     // The code view: a "path · kind" header and the whole file, one line element per line with its line number.
@@ -274,11 +272,6 @@ describe("galaxy view (smoke)", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(500);
 
-    // The selected star's connections light up: the gold line to math.ts is near full brightness, not faint.
-    const usesMidpoint = await page.evaluate(() =>
-      (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(1),
-    );
-    const clip = { x: usesMidpoint.x - 4, y: usesMidpoint.y - 4, width: 9, height: 9 };
     // The pixel read runs in the browser. This project typechecks without the DOM lib, so the few browser canvas
     // calls it needs are typed here instead of letting browser globals into all Node code.
     type BrowserImage = { width: number; height: number };
@@ -291,65 +284,120 @@ describe("galaxy view (smoke)", () => {
         } | null;
       };
     };
-    // The pixels around the midpoint: the brightest red, and how many bright pixels are gold and how many blue.
-    // math.ts also uses Button.tsx back (an import cycle), so a blue line lies on the same spot; it must not cover
-    // the gold one. Counting pixels (not just the brightest one) keeps the passing gold particles from deciding it.
-    const sample = await page.evaluate(async (png) => {
-      const browser = globalThis as unknown as BrowserCanvas;
-      const image = await browser.createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-      const canvas = new browser.OffscreenCanvas(image.width, image.height);
-      const context = canvas.getContext("2d")!;
-      context.drawImage(image, 0, 0);
-      const pixels = context.getImageData(0, 0, image.width, image.height).data;
-      let brightestRed = 0;
-      let gold = 0;
-      let blue = 0;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const [r, b] = [pixels[i]!, pixels[i + 2]!];
-        brightestRed = Math.max(brightestRed, r);
-        if (Math.max(r, b) < 150) continue;
-        if (r > b) gold++;
-        else blue++;
+    /**
+     * The pixels in a small square around a point: the brightest red and blue, and how many bright pixels are gold
+     * and how many blue. Counting pixels (not just the brightest one) keeps passing particles from deciding it.
+     */
+    const coloursAround = async (point: ScreenPoint, size: number) => {
+      const half = Math.floor(size / 2);
+      const clip = { x: point.x - half, y: point.y - half, width: size, height: size };
+      return page.evaluate(async (png) => {
+        const browser = globalThis as unknown as BrowserCanvas;
+        const image = await browser.createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+        const canvas = new browser.OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(0, 0, image.width, image.height).data;
+        let brightestRed = 0;
+        let brightestBlue = 0;
+        let gold = 0;
+        let blue = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          const [r, b] = [pixels[i]!, pixels[i + 2]!];
+          brightestRed = Math.max(brightestRed, r);
+          brightestBlue = Math.max(brightestBlue, b);
+          if (Math.max(r, b) < 150) continue;
+          if (r > b) gold++;
+          else blue++;
+        }
+        return { brightestRed, brightestBlue, gold, blue };
+      }, (await page.screenshot({ clip })).toString("base64"));
+    };
+    /** Planets keep orbiting, so keep sampling until `isSo` holds for the sample. */
+    const sampleUntil = async (
+      pointOf: () => Promise<ScreenPoint | null>,
+      size: number,
+      isSo: (sample: Awaited<ReturnType<typeof coloursAround>>) => boolean,
+      what: string,
+    ) => {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        if (isSo(await coloursAround((await pointOf())!, size))) return;
+        await page.waitForTimeout(100);
       }
-      return { brightestRed, gold, blue };
-    }, (await page.screenshot({ clip })).toString("base64"));
-    expect(sample.brightestRed).toBeGreaterThan(200);
-    expect(sample.gold).toBeGreaterThan(sample.blue);
+      throw new Error(`Never saw ${what}`);
+    };
+    const isGold = (sample: { brightestRed: number; gold: number; blue: number }) => sample.brightestRed > 200 && sample.gold > sample.blue;
+    const isBlue = (sample: { brightestBlue: number; gold: number; blue: number }) => sample.brightestBlue > 200 && sample.blue > sample.gold;
+    await page.mouse.move(30, 400, { steps: 3 });
 
-    // Hovering the line to a planet shows the data flow of the connection, both ways for an import cycle, as text.
-    await hoverUntilTip(() => planetLineMidpoint("src/lib/math.ts"), "add: (a: number, b: number) => number");
+    // The selected star's connections light up, near full brightness, not faint. math.ts also uses Button.tsx back
+    // (an import cycle), so its two connections are bent apart: the gold one (Button.tsx uses math.ts, index 1)
+    // and the blue one (math.ts uses Button.tsx, index 4) are both visible.
+    const connectionMidpoint = (index: number) =>
+      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(index), index);
+    const [goldConnection, blueConnection] = [await connectionMidpoint(1), await connectionMidpoint(4)];
+    expect(Math.hypot(goldConnection.x - blueConnection.x, goldConnection.y - blueConnection.y)).toBeGreaterThan(8);
+    expect(isGold(await coloursAround(goldConnection, 9))).toBe(true);
+    expect(isBlue(await coloursAround(blueConnection, 9))).toBe(true);
+    // The same for the planet math.ts: a gold line and a blue line from the selected star, bent apart, and a sphere
+    // that is half gold and half blue.
+    const planetLine = async (colour: "gold" | "blue") =>
+      (await page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLineMidpointsOnScreen(id), "src/lib/math.ts"))
+        .find((line) => line.colour === colour)?.point ?? null;
+    const [goldLine, blueLine] = [(await planetLine("gold"))!, (await planetLine("blue"))!];
+    expect(Math.hypot(goldLine.x - blueLine.x, goldLine.y - blueLine.y)).toBeGreaterThan(8);
+    await sampleUntil(() => planetLine("gold"), 7, isGold, "the gold line to math.ts");
+    await sampleUntil(() => planetLine("blue"), 7, isBlue, "the blue line to math.ts");
+    await sampleUntil(
+      () => planetOnScreen("src/lib/math.ts"),
+      12,
+      (sample) => sample.gold >= 15 && sample.blue >= 15,
+      "a gold and blue planet math.ts",
+    );
+
+    // Hovering the line to a planet shows the data flow of the connection, both ways for an import cycle, as text,
+    // each labelled with its direction.
+    await hoverUntilTip(() => planetLine("gold"), "add: (a: number, b: number) => number");
     expect(await planetTip.textContent()).toContain("Button: () => <b>Element</b>");
+    expect(await planetTip.textContent()).toContain("uses:");
+    expect(await planetTip.textContent()).toContain("used by:");
     expect(await planetTip.locator("b").count()).toBe(0);
 
-    // Hover links (#24): a gold planet (here hovered on its line) lights up the line in Button.tsx that imports math.ts,
-    // and, as math.ts uses Button.tsx back (an import cycle), the export it uses: `export function Button` (7-10).
+    // Hover links (#24): an import cycle's planet, hovered on either of its lines, lights up both at once: in gold
+    // the line in Button.tsx that imports math.ts, and in blue the export of Button.tsx that math.ts uses:
+    // `export function Button` (7-10).
     const highlightedCodeLines = () =>
       page.evaluate(() => (globalThis as unknown as SmokeTestHooks).highlightedCodeLines());
+    const lit = (tone: "uses" | "used-by", ...lines: number[]) => lines.map((line) => ({ line, tone }));
+    const bothWays = [...lit("uses", 2), ...lit("used-by", 7, 8, 9, 10)];
     const codeBody = codeView.locator(".code-body");
-    await expect.poll(highlightedCodeLines, slow).toEqual([2, 7, 8, 9, 10]);
-    expect(await codeBody.getAttribute("data-tone")).toBe("uses");
+    await expect.poll(highlightedCodeLines, slow).toEqual(bothWays);
     // Pointer leave clears it.
     const leavePlanets = async () => {
       await page.mouse.move(30, 400, { steps: 3 });
       await expect.poll(highlightedCodeLines, slow).toEqual([]);
     };
     await leavePlanets();
+    await hoverUntilTip(() => planetLine("blue"), "add: (a: number, b: number) => number");
+    await expect.poll(highlightedCodeLines, slow).toEqual(bothWays);
+    await leavePlanets();
     // A blue planet lights up the exports of Button.tsx that main.ts uses, in blue. It keeps orbiting (and the
     // pointer may cross math.ts on the way), so keep moving onto it until its lines are lit.
+    const usedByMain = lit("used-by", 7, 8, 9, 10);
     for (let attempt = 0; attempt < 40; attempt++) {
       const point = (await planetOnScreen("src/main.ts"))!;
       await page.mouse.move(point.x, point.y);
-      if ((await highlightedCodeLines()).join() === "7,8,9,10") break;
+      if (JSON.stringify(await highlightedCodeLines()) === JSON.stringify(usedByMain)) break;
       await page.waitForTimeout(100);
     }
-    expect(await highlightedCodeLines()).toEqual([7, 8, 9, 10]);
-    expect(await codeBody.getAttribute("data-tone")).toBe("used-by");
+    expect(await highlightedCodeLines()).toEqual(usedByMain);
     await leavePlanets();
 
-    // Clicking a planet selects that file.
+    // Clicking a planet selects that file. Hovering the import cycle's sphere also lights up both ways at once.
     const selectedStar = () => page.getAttribute("body", "data-selected-star");
     for (let attempt = 0; attempt < 5 && (await selectedStar()) !== "src/lib/math.ts"; attempt++) {
       await hoverUntilTip(() => planetOnScreen("src/lib/math.ts"), "add: (a: number, b: number) => number");
+      await expect.poll(highlightedCodeLines, slow).toEqual(bothWays);
       const point = (await planetOnScreen("src/lib/math.ts"))!;
       await page.mouse.click(point.x, point.y);
       // The click is handled on the next frame, which can take a while with software rendering.
@@ -361,7 +409,7 @@ describe("galaxy view (smoke)", () => {
     await expect.poll(() => codeLines.nth(1).textContent(), slow).toContain("export const add");
     expect(await codeLines.count()).toBe(3);
     expect(await planets()).toEqual([
-      { id: "src/components/Button.tsx", colour: "gold" },
+      { id: "src/components/Button.tsx", colour: "gold and blue" },
       { id: "src/lib/math.test.ts", colour: "blue" },
     ]);
 
@@ -371,16 +419,16 @@ describe("galaxy view (smoke)", () => {
     for (let attempt = 0; attempt < 40; attempt++) {
       const point = (await planetOnScreen("src/lib/math.test.ts"))!;
       await page.mouse.move(point.x, point.y);
-      if ((await highlightedCodeLines()).join() === "2" && (await codeBody.getAttribute("data-tone")) === "used-by") break;
+      if (JSON.stringify(await highlightedCodeLines()) === JSON.stringify(lit("used-by", 2))) break;
       await page.waitForTimeout(100);
     }
-    expect(await highlightedCodeLines()).toEqual([2]);
+    expect(await highlightedCodeLines()).toEqual(lit("used-by", 2));
     // With the keyboard, so the pointer stays where the planet was.
     const showTestStars = page.getByLabel("Show test stars");
     await showTestStars.focus();
     await page.keyboard.press("Space");
     expect(await showTestStars.isChecked()).toBe(false);
-    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", colour: "gold" }]);
+    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", colour: "gold and blue" }]);
     await expect.poll(highlightedCodeLines, slow).toEqual([]);
     await page.getByLabel("Show test stars").check();
     expect((await planets()).map((planet) => planet.id)).toContain("src/lib/math.test.ts");
@@ -404,8 +452,7 @@ describe("galaxy view (smoke)", () => {
     await page.waitForTimeout(1300); // fly-in
     const hoverButtonPlanet = async () => {
       await hoverUntilTip(() => planetOnScreen("src/components/Button.tsx"), "Button: () => Element");
-      await expect.poll(highlightedCodeLines, slow).toEqual([81]);
-      expect(await codeBody.getAttribute("data-tone")).toBe("uses");
+      await expect.poll(highlightedCodeLines, slow).toEqual(lit("uses", 81));
     };
     await hoverButtonPlanet();
     expect(await isInView()).toBe(true);
