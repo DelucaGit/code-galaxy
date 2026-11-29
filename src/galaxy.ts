@@ -16,7 +16,7 @@ export type Planet = {
 export type Star = {
   /** Path relative to the project root (always with "/"), or "pkg:<package name>" for neighbour galaxies. */
   id: string;
-  /** Folder of the star relative to the project root ("." for the root). */
+  /** Folder of the star relative to the project root ("." for the root). A neighbour galaxy has no folder and uses its id. */
   folder: string;
   kind: StarKind;
   planets: Planet[];

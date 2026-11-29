@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
-import type { Connection, Galaxy, Star } from "../galaxy.js";
+import type { Connection, Galaxy, Star, StarKind } from "../galaxy.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
 import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
@@ -96,7 +96,7 @@ async function readCodebase(
   const stars: Star[] = files.map((file, index) => {
     const id = fileIds[index]!;
     const slash = id.lastIndexOf("/");
-    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: [], alsoUses: [] };
+    return newStar(id, slash === -1 ? "." : id.slice(0, slash), kindOf(id));
   });
 
   const starIds = new Set(stars.map((star) => star.id));
@@ -110,7 +110,7 @@ async function readCodebase(
     if (!packageName || isHiddenPackage(packageName)) return undefined;
     const id = `${NEIGHBOUR_GALAXY_PREFIX}${packageName}`;
     if (!neighbourGalaxies.has(id)) {
-      neighbourGalaxies.set(id, { id, folder: id, kind: "neighbour-galaxy", planets: [], alsoUses: [] });
+      neighbourGalaxies.set(id, newStar(id, id, "neighbour-galaxy"));
       starIds.add(id);
     }
     return id;
@@ -161,6 +161,11 @@ async function reportProgress(onProgress: ReadOptions["onProgress"], read: numbe
   if (!onProgress) return;
   onProgress(read, total);
   await new Promise((resolve) => setImmediate(resolve));
+}
+
+/** A star without planets or also-uses files yet; those are filled in while the files are read. */
+function newStar(id: string, folder: string, kind: StarKind): Star {
+  return { id, folder, kind, planets: [], alsoUses: [] };
 }
 
 /** Subfolders (relative, with "/") that have their own tsconfig.json; the search stops at the first one on each path. */
