@@ -19,7 +19,7 @@ _Avoid_: edge, link
 
 **Run order**: The order in which things happen while the app runs. Not part of the first version.
 
-**Entry point**: A star that the framework or runtime calls from the outside, e.g. a Next.js page or an API route. No other star has connections into it; it is where the flow begins. Looks different from ordinary stars.
+**Entry point**: A star that the framework or runtime calls from the outside, e.g. a Next.js page or an API route, or the file named in `main`/`bin` in `package.json`. It is where the flow begins. Usually no other star has connections into it, but it can (a layout may import another layout); what makes it an entry point is that something outside the codebase calls it. Looks different from ordinary stars.
 _Avoid_: root, start file
 
 **Test star**: A star that is a test file. Shown by default but looks different from the app's own stars.
