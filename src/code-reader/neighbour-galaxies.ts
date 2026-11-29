@@ -1,7 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { join } from "node:path";
 import ignore from "ignore";
+import { readGalaxignore } from "./hidden.js";
 
 /** Star ids of neighbour galaxies start with this, followed by the package name. */
 export const NEIGHBOUR_GALAXY_PREFIX = "pkg:";
@@ -20,10 +19,8 @@ export function packageNameOf(specifier: string): string | undefined {
   return name;
 }
 
-/** Builds the rule that decides whether a package is hidden through `.galaxignore` (e.g. `@types/*`). */
+/** Builds the rule that decides whether a package is hidden by a package line of `.galaxignore` (`pkg:lodash`, `@types/*`). */
 export function hiddenPackageRule(root: string): (packageName: string) => boolean {
-  const path = join(root, ".galaxignore");
-  if (!existsSync(path)) return () => false;
-  const rules = ignore().add(readFileSync(path, "utf8"));
+  const rules = ignore().add(readGalaxignore(root).packageLines);
   return (packageName) => rules.ignores(packageName);
 }

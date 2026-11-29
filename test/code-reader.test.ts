@@ -527,7 +527,7 @@ describe("code reader neighbour galaxies", () => {
 
   it("hides packages matched by .galaxignore", async () => {
     const root = project({
-      ".galaxignore": "@types/*\nlodash\n",
+      ".galaxignore": "@types/*\npkg:lodash\n",
       "src/main.ts":
         'import type { Foo } from "@types/foo";\nimport { map } from "lodash";\nimport { z } from "zod";\nexport const x: Foo | undefined = undefined;\nexport const y = [map, z];\n',
     });
@@ -536,6 +536,27 @@ describe("code reader neighbour galaxies", () => {
 
     expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", planets: ["import z"] }]);
     expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:zod"]);
+  });
+
+  it("keeps package lines of .galaxignore away from files, and file lines away from packages", async () => {
+    const root = project({
+      ".galaxignore": "pkg:zod\n@types/*\nlodash\n",
+      "src/main.ts":
+        'import { z } from "zod";\nimport { map } from "lodash";\nimport { a } from "./zod";\nimport { b } from "./@types/x";\nexport const x = [z, map, a, b];\n',
+      "src/zod.ts": "export const a = 1;\n",
+      "src/@types/x.ts": "export const b = 2;\n",
+      "src/lodash/index.ts": "export const c = 3;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    // `pkg:zod` and `@types/*` hide packages only; `lodash` is a file line, so it hides the src/lodash/ folder, not the package.
+    expect(galaxy.stars.filter((s) => s.kind !== "neighbour-galaxy").map((s) => s.id).sort()).toEqual([
+      "src/@types/x.ts",
+      "src/main.ts",
+      "src/zod.ts",
+    ]);
+    expect(neighbourGalaxies(galaxy).map((g) => g.id)).toEqual(["pkg:lodash"]);
   });
 });
 

@@ -18,6 +18,8 @@ npx code-galaxy     # or: code-galaxy [folder]
 
 Without `npm link`, run `node path/to/code-galaxy/dist/cli.js [folder]`. The command reads the code, starts a local server on `127.0.0.1` and opens the galaxy in your browser. Nothing leaves your computer: the view's libraries are bundled and served locally. Set `CODE_GALAXY_NO_OPEN=1` to skip opening the browser.
 
+To hide things, add a `.galaxignore` to the project root. Lines starting with `pkg:` (e.g. `pkg:lodash`) or `@` (e.g. `@types/*`) hide packages; every other line hides files and folders, in `.gitignore` syntax.
+
 ## Develop
 
 - `npm test`: Vitest (code reader tests plus a headless smoke test of the view, which uses an installed Chrome or Edge)
