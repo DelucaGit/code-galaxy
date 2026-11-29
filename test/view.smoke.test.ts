@@ -206,7 +206,7 @@ describe("galaxy view (smoke)", () => {
       }
       throw new Error(`Could not hover ${id}`);
     };
-    const panel = page.locator("#side-panel");
+    const codeView = page.locator("#code-view");
     // Software rendering is slow, so the page can take a while to answer.
     const slow = { timeout: 10_000 };
 
@@ -214,11 +214,11 @@ describe("galaxy view (smoke)", () => {
     await clickStar("pkg:react", "react");
     await page.waitForTimeout(500);
     expect((await page.getAttribute("body", "data-selected-star")) ?? "").toBe("");
-    expect(await panel.isVisible()).toBe(false);
+    expect(await codeView.isVisible()).toBe(false);
 
     await clickStar("src/components/Button.tsx");
     await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
-    await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     // Planets: math.ts is used (and uses Button.tsx back, an import cycle: one gold planet), main.ts uses it.
     // The neighbour galaxy react is never a planet.
     expect(await planets()).toEqual([
@@ -226,8 +226,8 @@ describe("galaxy view (smoke)", () => {
       { id: "src/main.ts", colour: "blue" },
     ]);
     // The code view: a "path · kind" header and the whole file, one line element per line with its line number.
-    const codeLines = panel.locator(".code-line");
-    expect(await panel.locator(".code-header").textContent()).toContain("src/components/Button.tsx · star");
+    const codeLines = codeView.locator(".code-line");
+    expect(await codeView.locator(".code-header").textContent()).toContain("src/components/Button.tsx · star");
     await expect.poll(() => codeLines.count(), slow).toBe(11);
     expect(await codeLines.nth(0).locator(".line-number").textContent()).toBe("1");
     expect(await codeLines.nth(10).locator(".line-number").textContent()).toBe("11");
@@ -238,38 +238,38 @@ describe("galaxy view (smoke)", () => {
     // Markup in the file is shown as text and does not change the page.
     expect(await codeLines.nth(7).textContent()).toContain("<script>document.body.dataset.hacked = 'yes'</script>");
     expect(await codeLines.nth(8).textContent()).toContain("<b>{add(1, 2)}{html}</b>");
-    expect(await panel.locator("script, b").count()).toBe(0);
+    expect(await codeView.locator("script, b").count()).toBe(0);
     expect(await page.getAttribute("body", "data-hacked")).toBeNull();
     // Only the code: no connection lists or planet rows.
-    const text = (await panel.textContent()) ?? "";
+    const text = (await codeView.textContent()) ?? "";
     for (const gone of ["Uses", "Used by", "Planets", "Also uses"]) expect(text).not.toContain(gone);
-    expect(await panel.locator("a").count()).toBe(0);
+    expect(await codeView.locator("a").count()).toBe(0);
     // Nothing is highlighted until a planet is hovered (#24).
     expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).highlightedCodeLines())).toEqual([]);
 
-    // The panel is about 45% of the window wide, and the selected star is not hidden behind it.
+    // The code view is about 45% of the window wide, and the selected star is not hidden behind it.
     await page.waitForTimeout(1300); // fly-in
     const star = (await starOnScreen("src/components/Button.tsx"))!;
-    const panelBox = (await panel.boundingBox())!;
-    expect(panelBox.width / 1280).toBeGreaterThan(0.4);
-    expect(panelBox.width / 1280).toBeLessThan(0.5);
-    expect(star.x).toBeLessThan(panelBox.x);
+    const codeViewBox = (await codeView.boundingBox())!;
+    expect(codeViewBox.width / 1280).toBeGreaterThan(0.4);
+    expect(codeViewBox.width / 1280).toBeLessThan(0.5);
+    expect(star.x).toBeLessThan(codeViewBox.x);
     expect(star.x).toBeGreaterThan(0);
 
-    // In a narrow window the panel does not cover the selected star either.
+    // In a narrow window the code view does not cover the selected star either.
     await page.setViewportSize({ width: 600, height: 800 });
     await page.waitForTimeout(500);
     const narrowStar = (await starOnScreen("src/components/Button.tsx"))!;
-    const narrowPanelBox = (await panel.boundingBox())!;
+    const narrowCodeViewBox = (await codeView.boundingBox())!;
     const covered =
-      narrowStar.x >= narrowPanelBox.x &&
-      narrowStar.x <= narrowPanelBox.x + narrowPanelBox.width &&
-      narrowStar.y >= narrowPanelBox.y &&
-      narrowStar.y <= narrowPanelBox.y + narrowPanelBox.height;
+      narrowStar.x >= narrowCodeViewBox.x &&
+      narrowStar.x <= narrowCodeViewBox.x + narrowCodeViewBox.width &&
+      narrowStar.y >= narrowCodeViewBox.y &&
+      narrowStar.y <= narrowCodeViewBox.y + narrowCodeViewBox.height;
     expect(covered).toBe(false);
     expect(narrowStar.y).toBeGreaterThan(0);
     // The bottom sheet shows the code view.
-    expect(narrowPanelBox.y).toBeGreaterThan(300);
+    expect(narrowCodeViewBox.y).toBeGreaterThan(300);
     expect(await codeLines.nth(0).isVisible()).toBe(true);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(500);
@@ -325,7 +325,7 @@ describe("galaxy view (smoke)", () => {
     // and, as math.ts uses Button.tsx back (an import cycle), the export it uses: `export function Button` (7-10).
     const highlightedCodeLines = () =>
       page.evaluate(() => (globalThis as unknown as SmokeTestHooks).highlightedCodeLines());
-    const codeBody = panel.locator(".code-body");
+    const codeBody = codeView.locator(".code-body");
     await expect.poll(highlightedCodeLines, slow).toEqual([2, 7, 8, 9, 10]);
     expect(await codeBody.getAttribute("data-tone")).toBe("uses");
     // Pointer leave clears it.
@@ -357,7 +357,7 @@ describe("galaxy view (smoke)", () => {
     }
     expect(await selectedStar()).toBe("src/lib/math.ts");
     // The code view switches to its code.
-    expect(await panel.locator(".code-header").textContent()).toContain("src/lib/math.ts · star");
+    expect(await codeView.locator(".code-header").textContent()).toContain("src/lib/math.ts · star");
     await expect.poll(() => codeLines.nth(1).textContent(), slow).toContain("export const add");
     expect(await codeLines.count()).toBe(3);
     expect(await planets()).toEqual([
@@ -386,13 +386,13 @@ describe("galaxy view (smoke)", () => {
     expect((await planets()).map((planet) => planet.id)).toContain("src/lib/math.test.ts");
 
     await page.keyboard.press("Escape");
-    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+    await expect.poll(() => codeView.isVisible(), slow).toBe(false);
     expect(await page.getAttribute("body", "data-selected-star")).toBe("");
 
     // A plain gold planet (no import cycle), hovered on its sphere, lights up only the import of it: line 81 of
     // main.ts, which is below the fold, so the code scrolls to it.
     await clickStar("src/main.ts");
-    await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     await expect.poll(() => codeLines.count(), slow).toBe(83);
     const importLine = codeLines.nth(80);
     const isInView = async () => {
@@ -412,21 +412,21 @@ describe("galaxy view (smoke)", () => {
     // Closing with the pointer still on the planet, then selecting the same star again and hovering the same
     // planet lights its line up again.
     await page.keyboard.press("Escape");
-    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+    await expect.poll(() => codeView.isVisible(), slow).toBe(false);
     await clickStar("src/main.ts");
     await expect.poll(() => codeLines.count(), slow).toBe(83);
     await page.waitForTimeout(1300); // fly-in
     await hoverButtonPlanet();
 
-    await panel.getByRole("button", { name: "Close" }).click();
-    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+    await codeView.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => codeView.isVisible(), slow).toBe(false);
 
     await clickStar("src/main.ts");
-    await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     await page.mouse.move(640, 780, { steps: 5 });
     await page.waitForTimeout(300);
     await page.mouse.click(640, 780);
-    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+    await expect.poll(() => codeView.isVisible(), slow).toBe(false);
 
     expect(errors).toEqual([]);
     expect(foreignRequests).toEqual([]);

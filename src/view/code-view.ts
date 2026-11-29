@@ -1,9 +1,7 @@
 import type { LineRange, Star } from "../galaxy.js";
 import { highlightedLines } from "./highlight.js";
+import type { Direction } from "./solar-system.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
-
-/** Which way the highlighted lines' connection goes: gold for "uses", blue for "used-by". */
-export type HighlightTone = "uses" | "used-by";
 
 export type CodeView = {
   /** Shows the star's header and fetches its source from the server's /source route. */
@@ -11,15 +9,16 @@ export type CodeView = {
   hide(): void;
   /**
    * Lights up these lines (1-based, inclusive) and scrolls the first range into view; an empty list clears it.
+   * The tone is their connection's direction: gold for "uses", blue for "used-by".
    * Lines asked for before the code has loaded are lit up once it has.
    */
-  highlightLines(ranges: LineRange[], tone?: HighlightTone): void;
+  highlightLines(ranges: LineRange[], tone?: Direction): void;
   /** The line numbers currently lit up, in order. */
   highlightedLines(): number[];
 };
 
 /**
- * The code view in the side panel: a slim "path · kind" header with the close button, and the selected star's
+ * The code view (`#code-view`, beside the galaxy): a slim "path · kind" header with the close button, and the selected star's
  * whole file, read-only, one element per line with its line number and syntax highlighting.
  * Everything is written with textContent, so code and file names are never interpreted as HTML.
  */
@@ -33,7 +32,7 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
   element.append(el("header", "code-header", title, close), body);
 
   let lines: HTMLElement[] = [];
-  let highlight: { ranges: LineRange[]; tone: HighlightTone } = { ranges: [], tone: "uses" };
+  let highlight: { ranges: LineRange[]; tone: Direction } = { ranges: [], tone: "uses" };
   /** Counts the stars shown, so a late answer for an earlier star is ignored. */
   let shown = 0;
 

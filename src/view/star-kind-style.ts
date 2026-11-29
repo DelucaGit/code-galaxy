@@ -7,7 +7,7 @@ export type StarKindStyle = {
   colour: string | null;
   /** Opacity when nothing is selected. */
   opacity: number;
-  /** How the kind is written in the side panel. */
+  /** How the kind is written in the code view header. */
   label: string;
 };
 

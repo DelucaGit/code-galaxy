@@ -13,7 +13,7 @@
  *
  * The planet tooltip is `#planet-tip`: it shows the data flow while the pointer is on a planet or its line.
  *
- * The code view is `#side-panel`: a `.code-header` ("path · kind") and one `.code-line` per line of the file,
+ * The code view is `#code-view`: a `.code-header` ("path · kind") and one `.code-line` per line of the file,
  * each with a `.line-number` and a `.line-text` of Prism `.token` spans. Lit-up lines have `.is-highlighted`,
  * and `.code-body[data-tone]` says their colour ("uses" gold, "used-by" blue).
  *

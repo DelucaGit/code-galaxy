@@ -18,34 +18,34 @@
   code { font:12px ui-monospace, monospace; color:#b9c3ff; word-break:break-word; }
   .sub { color:var(--dim); font-size:12px; }
   /* The code view: about 45% of the window; the 3D area shrinks beside it (fitToWindow in main.ts). */
-  #side-panel { position:fixed; top:12px; right:12px; bottom:12px; width:45vw; max-width:calc(100vw - 24px); background:#0b0e1cf5; border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; z-index:3; }
-  /* Narrow windows: the panel is a bottom sheet, and the 3D area sits above it. */
-  @media (max-width: 800px) { #side-panel { top:auto; left:12px; width:auto; max-width:none; height:45vh; } }
-  #side-panel .code-header { display:flex; align-items:center; gap:8px; padding:7px 8px 7px 12px; border-bottom:1px solid var(--line); flex:none; }
-  #side-panel .code-title { flex:1; min-width:0; font:12px ui-monospace, monospace; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #side-panel .x { background:none; border:0; color:var(--dim); font-size:20px; line-height:1; padding:0 4px; cursor:pointer; }
-  #side-panel .x:hover { color:var(--text); }
-  #side-panel .code-body { position:relative; flex:1; min-height:0; overflow:auto; font:12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:#d6deeb; tab-size:2; }
-  #side-panel .code-message { padding:12px; color:var(--dim); font:13px system-ui, sans-serif; }
-  #side-panel .code { display:inline-block; min-width:100%; padding:6px 0; }
-  #side-panel .code-line { display:flex; white-space:pre; }
-  #side-panel .line-number { flex:none; width:4.5em; padding-right:1.2em; text-align:right; color:#4b5378; user-select:none; position:sticky; left:0; background:#0b0e1c; }
-  #side-panel .line-text { padding-right:16px; }
-  #side-panel .code-line.is-highlighted { background:#ffcf7a24; box-shadow:inset 3px 0 var(--uses); }
-  #side-panel .code-line.is-highlighted .line-number { background:#2a2618; color:var(--uses); }
-  #side-panel [data-tone="used-by"] .code-line.is-highlighted { background:#7ab8ff24; box-shadow:inset 3px 0 var(--used-by); }
-  #side-panel [data-tone="used-by"] .code-line.is-highlighted .line-number { background:#18213a; color:var(--used-by); }
+  #code-view { position:fixed; top:12px; right:12px; bottom:12px; width:45vw; max-width:calc(100vw - 24px); background:#0b0e1cf5; border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; z-index:3; }
+  /* Narrow windows: the code view is a bottom sheet, and the 3D area sits above it. */
+  @media (max-width: 800px) { #code-view { top:auto; left:12px; width:auto; max-width:none; height:45vh; } }
+  #code-view .code-header { display:flex; align-items:center; gap:8px; padding:7px 8px 7px 12px; border-bottom:1px solid var(--line); flex:none; }
+  #code-view .code-title { flex:1; min-width:0; font:12px ui-monospace, monospace; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #code-view .x { background:none; border:0; color:var(--dim); font-size:20px; line-height:1; padding:0 4px; cursor:pointer; }
+  #code-view .x:hover { color:var(--text); }
+  #code-view .code-body { position:relative; flex:1; min-height:0; overflow:auto; font:12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:#d6deeb; tab-size:2; }
+  #code-view .code-message { padding:12px; color:var(--dim); font:13px system-ui, sans-serif; }
+  #code-view .code { display:inline-block; min-width:100%; padding:6px 0; }
+  #code-view .code-line { display:flex; white-space:pre; }
+  #code-view .line-number { flex:none; width:4.5em; padding-right:1.2em; text-align:right; color:#4b5378; user-select:none; position:sticky; left:0; background:#0b0e1c; }
+  #code-view .line-text { padding-right:16px; }
+  #code-view .code-line.is-highlighted { background:#ffcf7a24; box-shadow:inset 3px 0 var(--uses); }
+  #code-view .code-line.is-highlighted .line-number { background:#2a2618; color:var(--uses); }
+  #code-view [data-tone="used-by"] .code-line.is-highlighted { background:#7ab8ff24; box-shadow:inset 3px 0 var(--used-by); }
+  #code-view [data-tone="used-by"] .code-line.is-highlighted .line-number { background:#18213a; color:var(--used-by); }
   /* Token colours: a dark default until the colour theme (#17). */
-  #side-panel .token.comment, #side-panel .token.prolog, #side-panel .token.doctype { color:#637199; font-style:italic; }
-  #side-panel .token.keyword, #side-panel .token.module, #side-panel .token.control-flow { color:#c792ea; }
-  #side-panel .token.string, #side-panel .token.template-string, #side-panel .token.attr-value, #side-panel .token.char, #side-panel .token.regex { color:#c3e88d; }
-  #side-panel .token.number, #side-panel .token.boolean, #side-panel .token.constant { color:#f78c6c; }
-  #side-panel .token.function, #side-panel .token.method { color:#82aaff; }
-  #side-panel .token.class-name, #side-panel .token.builtin, #side-panel .token.attr-name { color:#ffcb6b; }
-  #side-panel .token.tag { color:#f07178; }
-  #side-panel .token.operator, #side-panel .token.punctuation, #side-panel .token.arrow { color:#89ddff; }
-  #side-panel .token.property, #side-panel .token.parameter, #side-panel .token.literal-property { color:#d6deeb; }
-  #side-panel .token.interpolation-punctuation { color:#ff9cac; }
+  #code-view .token.comment, #code-view .token.prolog, #code-view .token.doctype { color:#637199; font-style:italic; }
+  #code-view .token.keyword, #code-view .token.module, #code-view .token.control-flow { color:#c792ea; }
+  #code-view .token.string, #code-view .token.template-string, #code-view .token.attr-value, #code-view .token.char, #code-view .token.regex { color:#c3e88d; }
+  #code-view .token.number, #code-view .token.boolean, #code-view .token.constant { color:#f78c6c; }
+  #code-view .token.function, #code-view .token.method { color:#82aaff; }
+  #code-view .token.class-name, #code-view .token.builtin, #code-view .token.attr-name { color:#ffcb6b; }
+  #code-view .token.tag { color:#f07178; }
+  #code-view .token.operator, #code-view .token.punctuation, #code-view .token.arrow { color:#89ddff; }
+  #code-view .token.property, #code-view .token.parameter, #code-view .token.literal-property { color:#d6deeb; }
+  #code-view .token.interpolation-punctuation { color:#ff9cac; }
   #planet-tip { position:fixed; font:12px ui-monospace, monospace; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; z-index:4; max-width:420px; }
   .float-tooltip-kap { font:12px ui-monospace, monospace !important; background:#0d1020f0 !important; border:1px solid var(--line); border-radius:6px; padding:6px 8px !important; }
 </style>
@@ -59,7 +59,7 @@
   <label class="sub toggle"><input type="checkbox" id="show-neighbour-galaxies" checked> Show neighbour galaxies</label>
   <div class="sub">Drag to rotate · scroll to zoom · right-drag to pan · click a star · Esc closes</div>
 </div>
-<aside id="side-panel" hidden></aside>
+<aside id="code-view" hidden></aside>
 <div id="planet-tip" hidden></div>
 <script type="module" src="main.js"></script>
 </body>

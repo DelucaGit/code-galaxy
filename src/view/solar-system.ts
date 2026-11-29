@@ -1,14 +1,14 @@
 import * as THREE from "three";
-import type { LineRange } from "../galaxy.js";
+import type { Connection, LineRange } from "../galaxy.js";
 
 /** Planets spread over up to this many tilted orbits. */
 const ORBITS = 3;
 
-/** "uses": a file the selected star uses (gold). "used-by": a file that uses the selected star (blue). */
-export type PlanetDirection = "uses" | "used-by";
+/** Which way a connection goes, seen from the selected star. "uses": a file it uses (gold). "used-by": a file that uses it (blue). */
+export type Direction = "uses" | "used-by";
 
 /** A planet: a file directly connected to the selected star. */
-export type SolarSystemPlanet = { id: string; direction: PlanetDirection };
+export type SolarSystemPlanet = { id: string; direction: Direction };
 
 /**
  * The planets of a star, from its connections: one per directly connected file that `isPlanet` accepts,
@@ -19,7 +19,7 @@ export function planetsOf(
   connections: Array<{ from: string; to: string }>,
   isPlanet: (id: string) => boolean,
 ): SolarSystemPlanet[] {
-  const directions = new Map<string, PlanetDirection>();
+  const directions = new Map<string, Direction>();
   for (const { from, to } of connections) {
     if (from === starId && to !== starId && isPlanet(to)) directions.set(to, "uses");
   }
@@ -36,13 +36,16 @@ export function planetsOf(
 export function planetCodeLines(
   starId: string,
   planet: SolarSystemPlanet,
-  connections: Array<{ from: string; to: string; importLines: LineRange[]; usedExportLines: LineRange[] }>,
+  connections: Connection[],
 ): LineRange[] {
-  return connections.flatMap((connection) => {
-    if (connection.from === starId && connection.to === planet.id) return connection.importLines;
-    if (connection.from === planet.id && connection.to === starId) return connection.usedExportLines;
-    return [];
-  });
+  return connectionsBetween(starId, planet.id, connections).flatMap((connection) =>
+    connection.from === starId ? connection.importLines : connection.usedExportLines,
+  );
+}
+
+/** The connections between two files, either way (both for an import cycle), in their original order. */
+export function connectionsBetween<C extends { from: string; to: string }>(a: string, b: string, connections: C[]): C[] {
+  return connections.filter(({ from, to }) => (from === a && to === b) || (from === b && to === a));
 }
 
 export type SolarSystem = {

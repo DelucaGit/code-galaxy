@@ -4,7 +4,16 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
-import { buildSolarSystem, planetCodeLines, planetsOf, textSprite, type SolarSystem, type SolarSystemPlanet } from "./solar-system.js";
+import {
+  buildSolarSystem,
+  connectionsBetween,
+  planetCodeLines,
+  planetsOf,
+  textSprite,
+  type Direction,
+  type SolarSystem,
+  type SolarSystemPlanet,
+} from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
@@ -22,7 +31,7 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function directionColour(direction: "uses" | "used-by" | null): string | undefined {
+function directionColour(direction: Direction | null): string | undefined {
   return direction ? DIRECTION_COLOURS[direction] : undefined;
 }
 
@@ -42,7 +51,7 @@ class StarSelection {
    * In an import cycle both connections lie on the same line, so both are "uses", like the cycle's planet;
    * otherwise the blue line would be drawn over the gold one.
    */
-  directionOf(connection: GraphConnection): "uses" | "used-by" | null {
+  directionOf(connection: GraphConnection): Direction | null {
     if (!this.star) return null;
     if (endId(connection.source) === this.star.id) return "uses";
     if (endId(connection.target) === this.star.id) return this.usesIds.has(endId(connection.source)) ? "uses" : "used-by";
@@ -177,7 +186,7 @@ function drawGalaxy(
     .linkDirectionalParticleWidth(1.6)
     .linkDirectionalParticleSpeed(0.006)
     .linkHoverPrecision(4)
-    .linkLabel((connection) => connectionLabel(connection))
+    .linkLabel((connection) => connectionLabel(endId(connection.source), endId(connection.target), connection.dataFlow))
     .onLinkHover((connection) => {
       hoveredConnection = connection;
       graph.linkColor(graph.linkColor());
@@ -208,17 +217,17 @@ function drawGalaxy(
   document.body.dataset.bloom = bloom ? "on" : "off";
   graph.scene().add(starrySky());
 
-  const panelElement = document.getElementById("side-panel")!;
-  const codeView = createCodeView(panelElement, { onClose: () => select(null) });
+  const codeViewElement = document.getElementById("code-view")!;
+  const codeView = createCodeView(codeViewElement, { onClose: () => select(null) });
   /**
-   * The 3D area shrinks so the selected star is not hidden behind the panel: by its width in wide windows,
-   * by its height in narrow ones, where the panel is a bottom sheet (see index.html).
+   * The 3D area shrinks so the selected star is not hidden behind the code view: by its width in wide windows,
+   * by its height in narrow ones, where the code view is a bottom sheet (see index.html).
    */
   const fitToWindow = () => {
-    const panelOpen = Boolean(selection.star) && !panelElement.hidden;
+    const codeViewOpen = Boolean(selection.star) && !codeViewElement.hidden;
     const narrow = window.innerWidth <= 800;
-    const width = panelOpen && !narrow ? window.innerWidth - panelElement.offsetWidth - 24 : window.innerWidth;
-    const height = panelOpen && narrow ? window.innerHeight - panelElement.offsetHeight - 24 : window.innerHeight;
+    const width = codeViewOpen && !narrow ? window.innerWidth - codeViewElement.offsetWidth - 24 : window.innerWidth;
+    const height = codeViewOpen && narrow ? window.innerHeight - codeViewElement.offsetHeight - 24 : window.innerHeight;
     graph.width(width).height(height);
   };
   window.addEventListener("resize", fitToWindow);
@@ -234,7 +243,7 @@ function drawGalaxy(
     codeView.highlightLines(planet ? planetCodeLines(starId, planet, galaxy.connections) : [], planet?.direction);
   };
 
-  /** Opens the solar system and side panel for a star, or returns to the overview (null). */
+  /** Opens the solar system and code view for a star, or returns to the overview (null). */
   function select(star: GraphStar | null): void {
     if (star && star.id === selection.star?.id) return;
     selection.clear();
@@ -336,12 +345,8 @@ function drawGalaxy(
       return;
     }
     // The data flow of the connection(s) between the selected star and the planet: both ways for an import cycle.
-    const between = connections.filter(
-      (connection) =>
-        (endId(connection.source) === star.id && endId(connection.target) === planet.id) ||
-        (endId(connection.source) === planet.id && endId(connection.target) === star.id),
-    );
-    tip.replaceChildren(...between.map((connection) => connectionLabel(connection)));
+    const between = connectionsBetween(star.id, planet.id, galaxy.connections);
+    tip.replaceChildren(...between.map(({ from, to, dataFlow }) => connectionLabel(from, to, dataFlow)));
     tip.style.left = `${event.clientX + 14}px`;
     tip.style.top = `${event.clientY + 14}px`;
     tip.hidden = false;
@@ -428,13 +433,13 @@ function textLabel(text: string): HTMLElement {
 }
 
 /** "main.ts → auth.ts" followed by each imported name with its type, all as text (never HTML). */
-function connectionLabel(connection: GraphConnection): HTMLElement {
+function connectionLabel(from: string, to: string, dataFlow: string[]): HTMLElement {
   const label = document.createElement("div");
   const heading = document.createElement("div");
-  heading.textContent = `${nameOf(endId(connection.source))} → ${nameOf(endId(connection.target))}`;
+  heading.textContent = `${nameOf(from)} → ${nameOf(to)}`;
   heading.style.color = "#8b91ad";
   label.append(heading);
-  for (const name of connection.dataFlow) {
+  for (const name of dataFlow) {
     const line = document.createElement("div");
     line.textContent = name;
     label.append(line);
@@ -454,9 +459,12 @@ function smokeTestHooks(
   selection: StarSelection,
   codeView: CodeView,
 ): SmokeTestHooks {
-  const onScreen = (object: THREE.Object3D) => {
-    const position = object.getWorldPosition(new THREE.Vector3());
-    return graph.graph2ScreenCoords(position.x, position.y, position.z);
+  const toScreen = (position: THREE.Vector3) => graph.graph2ScreenCoords(position.x, position.y, position.z);
+  const onScreen = (object: THREE.Object3D) => toScreen(object.getWorldPosition(new THREE.Vector3()));
+  /** A point of a planet of the open solar system (by its star id) on screen, or null when there is no such planet. */
+  const planetPointOnScreen = (id: string, pointOf: (solarSystem: SolarSystem, index: number) => THREE.Vector3) => {
+    const index = selection.planets.findIndex((planet) => planet.id === id);
+    return selection.solarSystem && index >= 0 ? toScreen(pointOf(selection.solarSystem, index)) : null;
   };
   return {
     starOnScreen: (id) => {
@@ -467,18 +475,8 @@ function smokeTestHooks(
       selection.solarSystem
         ? selection.planets.map((planet) => ({ id: planet.id, colour: planet.direction === "uses" ? "gold" : "blue" }))
         : [],
-    planetOnScreen: (id) => {
-      const index = selection.planets.findIndex((planet) => planet.id === id);
-      if (!selection.solarSystem || index < 0) return null;
-      const position = selection.solarSystem.planetPosition(index);
-      return graph.graph2ScreenCoords(position.x, position.y, position.z);
-    },
-    planetLineMidpointOnScreen: (id) => {
-      const index = selection.planets.findIndex((planet) => planet.id === id);
-      if (!selection.solarSystem || index < 0) return null;
-      const position = selection.solarSystem.lineMidpoint(index);
-      return graph.graph2ScreenCoords(position.x, position.y, position.z);
-    },
+    planetOnScreen: (id) => planetPointOnScreen(id, (solarSystem, index) => solarSystem.planetPosition(index)),
+    planetLineMidpointOnScreen: (id) => planetPointOnScreen(id, (solarSystem, index) => solarSystem.lineMidpoint(index)),
     connectionMidpointOnScreen: (index) => {
       const connection = graph.graphData().links[index]!;
       const [a, b] = [connection.source, connection.target] as GraphStar[];
