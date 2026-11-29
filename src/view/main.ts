@@ -13,6 +13,7 @@ const BLOOM = 0.9;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
 const DIRECTION_COLOURS = { uses: "#ffcf7a", "used-by": "#7ab8ff" } as const;
+const NEIGHBOUR_GALAXY = "neighbour-galaxy";
 
 function directionColour(direction: "uses" | "used-by" | null): string | undefined {
   return direction ? DIRECTION_COLOURS[direction] : undefined;
@@ -54,14 +55,6 @@ class StarSelection {
     if (tip) tip.hidden = true;
   }
 }
-
-const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
-showOverview(galaxy);
-const graph = drawGalaxy(document.getElementById("galaxy")!, galaxy);
-setUpVisibilityToggles(graph, {
-  "test-star": document.getElementById("show-test-stars") as HTMLInputElement,
-  "neighbour-galaxy": document.getElementById("show-neighbour-galaxies") as HTMLInputElement,
-});
 
 /** Project name and how big the galaxy is. */
 function showOverview(galaxy: Galaxy): void {
@@ -307,8 +300,6 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
   return graph;
 }
 
-const NEIGHBOUR_GALAXY = "neighbour-galaxy";
-
 /** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
 function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<StarNode, ConnectionLink>, links: ConnectionLink[]): void {
   const isNeighbourId = (id: string) => id.startsWith(NEIGHBOUR_GALAXY_PREFIX);
@@ -425,3 +416,16 @@ function exposeForSmokeTest(graph: ForceGraph3DInstance<StarNode, ConnectionLink
   (window as unknown as { starPositions: () => Record<string, [number, number, number]> }).starPositions = () =>
     Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]]));
 }
+
+/** Entry point. Kept as the last statement so every module-level const and class above is initialised before it runs. */
+async function start(): Promise<void> {
+  const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
+  showOverview(galaxy);
+  const graph = drawGalaxy(document.getElementById("galaxy")!, galaxy);
+  setUpVisibilityToggles(graph, {
+    "test-star": document.getElementById("show-test-stars") as HTMLInputElement,
+    "neighbour-galaxy": document.getElementById("show-neighbour-galaxies") as HTMLInputElement,
+  });
+}
+
+await start();
