@@ -9,7 +9,16 @@ const smallGalaxy: Galaxy = {
   project: "smoke-test",
   stars: [
     { id: "src/main.ts", folder: "src", kind: "entry-point", planets: [], alsoUses: [] },
-    { id: "src/components/Button.tsx", folder: "src/components", kind: "star", planets: [], alsoUses: [] },
+    {
+      id: "src/components/Button.tsx",
+      folder: "src/components",
+      kind: "star",
+      planets: [
+        { name: "Button", kind: "component", type: "() => <b>Element</b>" },
+        { name: "ButtonProps", kind: "type", type: "{ label: string }" },
+      ],
+      alsoUses: ["src/components/<i>button</i>.css"],
+    },
     { id: "src/lib/math.ts", folder: "src/lib", kind: "star", planets: [], alsoUses: [] },
     { id: "src/lib/math.test.ts", folder: "src/lib", kind: "test-star", planets: [], alsoUses: [] },
     {
@@ -104,5 +113,87 @@ describe("galaxy view (smoke)", () => {
 
     expect(errors).toEqual([]);
     expect(foreignRequests).toEqual([]);
+    await page.close();
   }, 40_000);
+
+  it("opens the solar system and side panel on click, and closes it again", async (context) => {
+    if (!browser) return context.skip("No installed Chrome or Edge found");
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(server.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    type Point = { x: number; y: number } | null;
+    const starOnScreen = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as { starOnScreen: (id: string) => Point }).starOnScreen(id), id);
+    const clickStar = async (id: string) => {
+      const name = id.split("/").pop()!;
+      // The camera may still be moving, and the library finds what is under the pointer on pointer moves,
+      // so move onto the star until it stands still and its name shows up, then click.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const point = (await starOnScreen(id))!;
+        await page.mouse.move(point.x - 4, point.y - 4);
+        await page.mouse.move(point.x, point.y, { steps: 4 });
+        await page.waitForTimeout(250);
+        const now = (await starOnScreen(id))!;
+        const stillThere = Math.hypot(now.x - point.x, now.y - point.y) < 1;
+        if (stillThere && ((await page.textContent(".float-tooltip-kap")) ?? "").includes(name)) {
+          await page.mouse.click(point.x, point.y);
+          return;
+        }
+      }
+      throw new Error(`Could not hover ${id}`);
+    };
+    const panel = page.locator("#side-panel");
+    // Software rendering is slow, so the page can take a while to answer.
+    const slow = { timeout: 10_000 };
+
+    await clickStar("src/components/Button.tsx");
+    await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
+    await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    const text = (await panel.textContent()) ?? "";
+    for (const expected of ["src/components/Button.tsx", "star", "Button", "component", "ButtonProps", "math.ts", "add: (a: number, b: number) => number", "react", "main.ts"]) {
+      expect(text).toContain(expected);
+    }
+    // HTML in names and types is shown as text.
+    expect(text).toContain("() => <b>Element</b>");
+    expect(text).toContain("src/components/<i>button</i>.css");
+    expect(await panel.locator("b, i").count()).toBe(0);
+
+    // The selected star is not hidden behind the panel.
+    await page.waitForTimeout(1300); // fly-in
+    const star = (await starOnScreen("src/components/Button.tsx"))!;
+    const panelBox = (await panel.boundingBox())!;
+    expect(star.x).toBeLessThan(panelBox.x);
+
+    // Hovering a planet highlights its row.
+    const planet = await page.evaluate(() => (globalThis as unknown as { planetOnScreen: (i: number) => Point }).planetOnScreen(0));
+    await page.mouse.move(planet!.x, planet!.y);
+    await expect.poll(() => page.locator("#side-panel .chip.hl").getAttribute("data-planet"), slow).toBe("0");
+    await expect.poll(() => page.textContent("#planet-tip"), slow).toContain("<b>Element</b>");
+
+    // Clicking a file name flies to that star.
+    await panel.getByRole("link", { name: "math.ts" }).click();
+    await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/lib/math.ts");
+
+    await page.keyboard.press("Escape");
+    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+    expect(await page.getAttribute("body", "data-selected-star")).toBe("");
+
+    await clickStar("src/main.ts");
+    await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+
+    await clickStar("src/main.ts");
+    await expect.poll(() => panel.isVisible(), slow).toBe(true);
+    await page.mouse.move(640, 780, { steps: 5 });
+    await page.waitForTimeout(300);
+    await page.mouse.click(640, 780);
+    await expect.poll(() => panel.isVisible(), slow).toBe(false);
+
+    expect(errors).toEqual([]);
+    await page.close();
+  }, 60_000);
 });
