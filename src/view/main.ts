@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createSidePanel, type PanelConnection } from "./side-panel.js";
+import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import { buildSolarSystem, textSprite, type SolarSystem } from "./solar-system.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
@@ -13,7 +14,6 @@ const BLOOM = 0.9;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
 const DIRECTION_COLOURS = { uses: "#ffcf7a", "used-by": "#7ab8ff" } as const;
-const NEIGHBOUR_GALAXY = "neighbour-galaxy";
 
 function directionColour(direction: "uses" | "used-by" | null): string | undefined {
   return direction ? DIRECTION_COLOURS[direction] : undefined;
@@ -112,15 +112,14 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     .nodeThreeObject((star) => {
       const material = new THREE.SpriteMaterial({
         map: glow,
-        color: starColour(star, colourOf),
-        // Neighbour galaxies look fainter than the codebase's own stars.
-        opacity: star.kind === "neighbour-galaxy" ? 0.45 : 1,
+        color: STAR_KIND_STYLE[star.kind].colour ?? colourOf(star),
+        opacity: STAR_KIND_STYLE[star.kind].opacity,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
       const sprite = new THREE.Sprite(material);
-      const size = (2 + Math.min(6, star.planets.length)) * 1.3 * starSize(star.kind);
+      const size = (2 + Math.min(6, star.planets.length)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
       sprite.scale.set(size, size, 1);
       const group = new THREE.Group();
       group.add(sprite);
@@ -223,8 +222,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     for (const shown of stars) {
       const sprite = sprites.get(shown.id);
       if (!sprite) continue;
-      const normal = shown.kind === NEIGHBOUR_GALAXY ? 0.45 : 1;
-      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? 0.08 : normal;
+      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? 0.08 : STAR_KIND_STYLE[shown.kind].opacity;
     }
     if (bloom) bloom.strength = star ? 0.25 : BLOOM;
     fitToWindow();
@@ -310,7 +308,7 @@ function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<GraphStar, GraphCo
   }
   type Force = { strength(value: unknown): Force; distance(value: unknown): Force };
   const charge = graph.d3Force("charge") as unknown as Force;
-  charge.strength((star: GraphStar) => (star.kind === NEIGHBOUR_GALAXY ? -240 : -30));
+  charge.strength((star: GraphStar) => (star.kind === "neighbour-galaxy" ? -240 : -30));
   const connectionForce = graph.d3Force("link") as unknown as Force;
   const toNeighbour = (connection: GraphConnection) => isNeighbourId(endId(connection.target));
   connectionForce
@@ -329,21 +327,6 @@ function starName(star: Star): string {
 
 function nameOf(id: string): string {
   return id.startsWith(NEIGHBOUR_GALAXY_PREFIX) ? id.slice(NEIGHBOUR_GALAXY_PREFIX.length) : fileName(id);
-}
-
-/** Entry points are larger, test stars smaller than ordinary stars. */
-function starSize(kind: Star["kind"]): number {
-  if (kind === "entry-point") return 1.9;
-  if (kind === "test-star") return 0.6;
-  return 1;
-}
-
-/** Entry points are warm yellow and test stars grey-blue; other stars take their folder colour. */
-function starColour(star: Star, colourOf: (star: Star) => string): string {
-  if (star.kind === "entry-point") return "#ffd36b";
-  if (star.kind === "test-star") return "#7f93b2";
-  if (star.kind === NEIGHBOUR_GALAXY) return "#a77bff";
-  return colourOf(star);
 }
 
 /** Evenly spread hues, one per folder (golden angle). */
