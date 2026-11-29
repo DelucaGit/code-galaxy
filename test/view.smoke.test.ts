@@ -38,9 +38,28 @@ const smallGalaxy: Galaxy = {
   ],
 };
 
-/** Uses an installed Chrome or Edge, so no browser has to be downloaded. */
-async function launchInstalledBrowser(): Promise<Browser | undefined> {
+const skipReason =
+  process.env.CODE_GALAXY_SKIP_VIEW_TESTS === "1" ? "View tests skipped: CODE_GALAXY_SKIP_VIEW_TESTS=1" : undefined;
+
+/**
+ * Uses CODE_GALAXY_BROWSER if set, otherwise an installed Chrome or Edge, so no browser has to be downloaded.
+ * Throws when no browser can be launched, so the smoke test never passes without loading the view.
+ */
+async function launchBrowser(): Promise<Browser> {
   const args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  const executablePath = process.env.CODE_GALAXY_BROWSER;
+  const howToFix =
+    "Install Chrome or Edge, set CODE_GALAXY_BROWSER to a Chromium-based browser executable, " +
+    "or set CODE_GALAXY_SKIP_VIEW_TESTS=1 to skip the view smoke test.";
+  if (executablePath) {
+    try {
+      return await chromium.launch({ executablePath, headless: true, args });
+    } catch (error) {
+      throw new Error(
+        `Could not launch the browser at CODE_GALAXY_BROWSER=${executablePath}: ${(error as Error).message.split("\n")[0]}\n${howToFix}`,
+      );
+    }
+  }
   for (const channel of ["chrome", "msedge"]) {
     try {
       return await chromium.launch({ channel, headless: true, args });
@@ -48,16 +67,17 @@ async function launchInstalledBrowser(): Promise<Browser | undefined> {
       // try the next one
     }
   }
-  return undefined;
+  throw new Error(`No browser for the view smoke test: searched for an installed Chrome and Edge.\n${howToFix}`);
 }
 
 let browser: Browser | undefined;
 let server: GalaxyServer;
 
 beforeAll(async () => {
+  if (skipReason) return;
   execFileSync(process.execPath, ["scripts/build-view.mjs"], { stdio: "inherit" });
   server = await startGalaxyServer(smallGalaxy, join(process.cwd(), "dist", "view"));
-  browser = await launchInstalledBrowser();
+  browser = await launchBrowser();
 }, 60_000);
 
 afterAll(async () => {
@@ -67,8 +87,8 @@ afterAll(async () => {
 
 describe("galaxy view (smoke)", () => {
   it("loads a small galaxy from the local server only, without console errors", async (context) => {
-    if (!browser) return context.skip("No installed Chrome or Edge found");
-    const page = await browser.newPage();
+    if (skipReason) return context.skip(skipReason);
+    const page = await browser!.newPage();
     const errors: string[] = [];
     const foreignRequests: string[] = [];
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
@@ -118,8 +138,8 @@ describe("galaxy view (smoke)", () => {
   }, 40_000);
 
   it("opens the solar system and side panel on click, and closes it again", async (context) => {
-    if (!browser) return context.skip("No installed Chrome or Edge found");
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    if (skipReason) return context.skip(skipReason);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(server.url);

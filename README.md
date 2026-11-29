@@ -23,6 +23,7 @@ To hide things, add a `.galaxignore` to the project root. Lines starting with `p
 ## Develop
 
 - `npm test`: Vitest (code reader tests plus a headless smoke test of the view, which uses an installed Chrome or Edge)
+  - The smoke test fails if no browser is found. Set `CODE_GALAXY_BROWSER` to a Chromium-based browser executable to use another browser, or `CODE_GALAXY_SKIP_VIEW_TESTS=1` to skip the view tests on purpose.
 - `npm run typecheck`: TypeScript for the command and the view
 - `npm run build`: `tsc` for the command into `dist/`, esbuild for the view into `dist/view/`
 
