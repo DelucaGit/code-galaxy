@@ -1,14 +1,14 @@
 <!doctype html>
 <!--
-  PROTOTYP, slängbar. Svarar på ticketen "Vad visas när man klickar på en stjärna?".
-  Tre varianter av klickvyn i 3D-galaxen, växla med ?variant=A|B|C (eller ← →).
-  A: Sidopanel med listor. B: Solsystem (planeter kretsar runt stjärnan i 3D). C: Flödesremsa (används av → stjärnan → använder).
+  PROTOTYPE, throwaway. Answers the ticket "What is shown when you click a star?".
+  Three variants of the click view in the 3D galaxy, switch with ?variant=A|B|C (or ← →).
+  A: Side panel with lists. B: Solar system (planets orbit the star in 3D). C: Flow strip (used by → the star → uses).
 -->
-<html lang="sv">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Klickvy-prototyp</title>
+<title>Click view prototype</title>
 <style>
   :root { --bg:#02030a; --panel:#0d1020ee; --text:#e6e9f5; --dim:#8b91ad; --line:#252a45; --out:#ffcf7a; --in:#7ab8ff; }
   * { box-sizing:border-box; }
@@ -24,7 +24,7 @@
   .legend { margin-top:6px; font-size:12px; color:var(--dim); }
   .legend b.o { color:var(--out); } .legend b.i { color:var(--in); }
 
-  /* A: sidopanel */
+  /* A: side panel */
   #panelA { position:fixed; top:12px; right:12px; bottom:76px; width:390px; max-width:calc(100vw - 24px); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; display:none; z-index:3; }
   #panelA h2 { margin:0; font-size:15px; word-break:break-all; }
   #panelA h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 4px; }
@@ -32,12 +32,12 @@
   .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#1c2140; color:var(--dim); margin:4px 0 8px; }
   .x { position:absolute; top:8px; right:10px; background:none; border:0; color:var(--dim); font-size:18px; cursor:pointer; }
 
-  /* B: solsystem-kort */
+  /* B: solar system card */
   #cardB { position:fixed; left:12px; bottom:76px; width:360px; max-width:calc(100vw - 24px); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; display:none; z-index:3; }
   #cardB h2 { margin:0 0 2px; font-size:15px; word-break:break-all; }
   #planetTip { position:fixed; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; display:none; z-index:4; max-width:420px; }
 
-  /* C: flödesremsa */
+  /* C: flow strip */
   #stripC { position:fixed; left:0; right:0; bottom:0; height:44vh; background:#070915f2; border-top:1px solid var(--line); display:none; z-index:3; padding:12px 16px 64px; }
   #stripC .cols { display:grid; grid-template-columns: 1fr 1.1fr 1fr; gap:14px; height:100%; }
   #stripC .col { overflow:auto; min-width:0; }
@@ -70,8 +70,8 @@
 <div id="hud">
   <h1 id="title"></h1>
   <div class="sub" id="stats"></div>
-  <div class="sub">Dra för att rotera, scrolla för att zooma, klicka på en stjärna. Esc stänger.</div>
-  <div class="legend">Streck: <b class="o">guld = använder</b> · <b class="i">blått = används av</b></div>
+  <div class="sub">Drag to rotate, scroll to zoom, click a star. Esc closes.</div>
+  <div class="legend">Lines: <b class="o">gold = uses</b> · <b class="i">blue = used by</b></div>
 </div>
 <div id="panelA"><button class="x" data-close>×</button><div id="panelABody"></div></div>
 <div id="cardB"><button class="x" data-close>×</button><div id="cardBBody"></div></div>
@@ -84,32 +84,32 @@ import * as THREE from "three";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import ForceGraph3D from "https://esm.sh/3d-force-graph@1.80.3?external=three";
 
-const VARIANTS = { D: "Solsystem + sidopanel", A: "Sidopanel", B: "Solsystem", C: "Flödesremsa" };
+const VARIANTS = { D: "Solar system + side panel", A: "Side panel", B: "Solar system", C: "Flow strip" };
 const params = new URLSearchParams(location.search);
 const variant = VARIANTS[params.get("variant")] ? params.get("variant") : "D";
-const RAW = window.GALAX_DATA;
+const RAW = window.GALAXY_DATA;
 
-// ---------- utseende ----------
+// ---------- appearance ----------
 const folders = [...new Set(RAW.nodes.filter(n => n.kind !== "package").map(n => n.folder))].sort();
 const hue = f => (folders.indexOf(f) * 137.5) % 360;
 const colorOf = n => n.kind === "package" ? "#7a5cff" : n.kind === "start" ? "#ffd27a" : n.kind === "test" ? "#5f7088" : `hsl(${hue(n.folder)}, 75%, 70%)`;
 const sizeOf = n => n.kind === "start" ? 9 : n.kind === "package" ? 6 + Math.min(10, n.planets.length) : n.kind === "test" ? 1.2 : 2 + Math.min(6, n.planets.length);
 const shortName = id => id.startsWith("pkg:") ? id.slice(4) : id.split("/").pop();
-const kindTxt = k => ({ star: "Stjärna", start: "Startpunkt", test: "Teststjärna", package: "Grannegalax (paket)" })[k];
+const kindTxt = k => ({ star: "Star", start: "Entry point", test: "Test star", package: "Neighbour galaxy (package)" })[k];
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
-const planetColor = k => ({ funktion: "#7ee0a8", komponent: "#ff9ad5", typ: "#9ab0ff", klass: "#ffb36b", variabel: "#d0d4e8", enum: "#ffe17a", import: "#b49cff" })[k] ?? "#cccccc";
+const planetColor = k => ({ function: "#7ee0a8", component: "#ff9ad5", type: "#9ab0ff", class: "#ffb36b", variable: "#d0d4e8", enum: "#ffe17a", import: "#b49cff" })[k] ?? "#cccccc";
 
 const data = { nodes: RAW.nodes.map(n => ({ ...n })), links: RAW.links.map(l => ({ ...l })) };
 document.getElementById("title").textContent = RAW.project;
-document.getElementById("stats").textContent = `${data.nodes.length} stjärnor och grannegalaxer · ${data.links.length} kopplingar`;
+document.getElementById("stats").textContent = `${data.nodes.length} stars and neighbour galaxies · ${data.links.length} connections`;
 
-// ---------- val ----------
+// ---------- selection ----------
 let selected = null, outIds = new Set(), inIds = new Set();
 const dimmed = n => selected && n.id !== selected.id && !outIds.has(n.id) && !inIds.has(n.id);
 const linkDir = l => !selected ? null : l.source.id === selected.id ? "out" : l.target.id === selected.id ? "in" : null;
 const linksOf = n => ({ out: data.links.filter(l => l.source.id === n.id), inn: data.links.filter(l => l.target.id === n.id) });
 
-// ---------- textskylt i 3D ----------
+// ---------- text sign in 3D ----------
 function textSprite(text, color = "#e6e9f5", px = 28) {
   const cv = document.createElement("canvas"), g = cv.getContext("2d");
   g.font = `600 ${px}px system-ui`; const w = Math.ceil(g.measureText(text).width) + 16;
@@ -120,7 +120,7 @@ function textSprite(text, color = "#e6e9f5", px = 28) {
   const h = 4; sp.scale.set(h * w / cv.height, h, 1); sp.renderOrder = 10; return sp;
 }
 
-// ---------- galaxen ----------
+// ---------- the galaxy ----------
 const s = 64, cv = document.createElement("canvas"); cv.width = cv.height = s;
 { const g = cv.getContext("2d"), gr = g.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
   gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.2, "rgba(255,255,255,0.8)"); gr.addColorStop(0.5, "rgba(255,255,255,0.15)"); gr.addColorStop(1, "rgba(255,255,255,0)");
@@ -161,7 +161,7 @@ function flyTo(n, dist = 120) {
   graph.cameraPosition({ x: n.x * r, y: n.y * r, z: n.z * r }, n, 1100);
 }
 
-// ---------- B: solsystem ----------
+// ---------- B: solar system ----------
 let orbit = null; // { group, planets: [mesh], node }
 const neighbourLabels = [];
 function clearSolar() {
@@ -178,7 +178,7 @@ function buildSolar(n) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 16), new THREE.MeshBasicMaterial({ color: planetColor(p.kind) }));
     m.userData = { p, ring, angle: (i / Math.max(1, n.planets.length)) * Math.PI * 2, tilt: (i % 3) * 0.5, speed: 0.25 / (1 + (i % 3)) };
     const lbl = textSprite(p.name, planetColor(p.kind), 26); lbl.scale.multiplyScalar(0.6); lbl.position.set(0, 3, 0); m.add(lbl);
-    // banans ring
+    // the orbit's ring
     const curve = new THREE.EllipseCurve(0, 0, ring, ring);
     const pts = curve.getPoints(64).map(v => new THREE.Vector3(v.x, 0, v.y));
     const orb = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x3a4170, transparent: true, opacity: 0.5 }));
@@ -187,7 +187,7 @@ function buildSolar(n) {
   });
   n.__group.add(group);
   orbit = { group, planets, node: n };
-  // namnskyltar på grannar
+  // name signs on neighbours
   for (const nb of data.nodes) {
     if (!outIds.has(nb.id) && !inIds.has(nb.id)) continue;
     const sp = textSprite(shortName(nb.id), outIds.has(nb.id) ? "#ffcf7a" : "#7ab8ff", 24); sp.scale.multiplyScalar(0.7); sp.position.set(0, sizeOf(nb) + 3, 0);
@@ -205,7 +205,7 @@ const clock = new THREE.Clock();
   }
   requestAnimationFrame(spin);
 })();
-// hovra planet → typ
+// hover planet → type
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
 addEventListener("pointermove", e => {
   const tip = document.getElementById("planetTip");
@@ -222,36 +222,36 @@ addEventListener("pointermove", e => {
   tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px"; tip.style.display = "block";
 });
 
-// ---------- vyerna ----------
-const linkItems = (ls, side) => ls.map(l => `<div class="item"><a class="nav" data-id="${esc(l[side].id)}">${esc(shortName(l[side].id))}</a> <span class="sub">${esc(kindTxt(l[side].kind))}</span><br>${l.names.map(x => `<code>${esc(x)}</code>`).join("<br>")}</div>`).join("") || `<div class="sub">Inga</div>`;
-const planetList = n => n.planets.length ? n.planets.map((p, i) => `<span class="chip" data-planet="${i}" style="border-left:3px solid ${planetColor(p.kind)};padding-left:6px"><code>${esc(p.name)}</code><span class="k">${esc(p.kind)}</span>${p.type ? `<br><code>${esc(p.type)}</code>` : ""}</span>`).join("") : `<div class="sub">Inga exporter</div>`;
-const alsoUses = n => n.alsoUses?.length ? `<div class="sub" style="margin-top:8px">Använder även: ${n.alsoUses.map(a => `<code>${esc(a)}</code>`).join(", ")}</div>` : "";
+// ---------- the views ----------
+const linkItems = (ls, side) => ls.map(l => `<div class="item"><a class="nav" data-id="${esc(l[side].id)}">${esc(shortName(l[side].id))}</a> <span class="sub">${esc(kindTxt(l[side].kind))}</span><br>${l.names.map(x => `<code>${esc(x)}</code>`).join("<br>")}</div>`).join("") || `<div class="sub">None</div>`;
+const planetList = n => n.planets.length ? n.planets.map((p, i) => `<span class="chip" data-planet="${i}" style="border-left:3px solid ${planetColor(p.kind)};padding-left:6px"><code>${esc(p.name)}</code><span class="k">${esc(p.kind)}</span>${p.type ? `<br><code>${esc(p.type)}</code>` : ""}</span>`).join("") : `<div class="sub">No exports</div>`;
+const alsoUses = n => n.alsoUses?.length ? `<div class="sub" style="margin-top:8px">Also uses: ${n.alsoUses.map(a => `<code>${esc(a)}</code>`).join(", ")}</div>` : "";
 
 function renderA(n, out, inn) {
   document.getElementById("panelABody").innerHTML = `
     <h2>${esc(n.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt(n.kind)}</span>
-    <h3>${n.kind === "package" ? "Det kodbasen använder härifrån" : "Planeter"} (${n.planets.length})</h3>${planetList(n)}
-    <h3 style="color:var(--out)">Använder (${out.length})</h3>${linkItems(out, "target")}
-    <h3 style="color:var(--in)">Används av (${inn.length})</h3>${linkItems(inn, "source")}
-    ${n.alsoUses?.length ? `<h3>Använder även</h3>${n.alsoUses.map(a => `<code>${esc(a)}</code>`).join("<br>")}` : ""}`;
+    <h3>${n.kind === "package" ? "What the codebase uses from here" : "Planets"} (${n.planets.length})</h3>${planetList(n)}
+    <h3 style="color:var(--out)">Uses (${out.length})</h3>${linkItems(out, "target")}
+    <h3 style="color:var(--in)">Used by (${inn.length})</h3>${linkItems(inn, "source")}
+    ${n.alsoUses?.length ? `<h3>Also uses</h3>${n.alsoUses.map(a => `<code>${esc(a)}</code>`).join("<br>")}` : ""}`;
   document.getElementById("panelA").style.display = "block";
 }
 function renderB(n, out, inn) {
   buildSolar(n);
   document.getElementById("cardBBody").innerHTML = `
     <h2>${esc(n.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt(n.kind)}</span>
-    <div class="sub">${n.planets.length} planeter kretsar runt stjärnan, håll musen över en för att se typen.</div>
-    <div style="margin-top:6px"><b style="color:var(--out)">Använder ${out.length}</b> · <b style="color:var(--in)">Används av ${inn.length}</b></div>
+    <div class="sub">${n.planets.length} planets orbit the star, hover over one to see its type.</div>
+    <div style="margin-top:6px"><b style="color:var(--out)">Uses ${out.length}</b> · <b style="color:var(--in)">Used by ${inn.length}</b></div>
     ${alsoUses(n)}`;
   document.getElementById("cardB").style.display = "block";
 }
 function renderD(n, out, inn) { renderA(n, out, inn); buildSolar(n); }
 function renderC(n, out, inn) {
   document.getElementById("stripCBody").innerHTML = `
-    <div class="col in"><h3 style="color:var(--in)">← Används av (${inn.length})</h3>${linkItems(inn, "source")}</div>
+    <div class="col in"><h3 style="color:var(--in)">← Used by (${inn.length})</h3>${linkItems(inn, "source")}</div>
     <div class="center"><h2>${esc(n.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt(n.kind)}</span>
-      <div class="sub">${n.kind === "package" ? "Det kodbasen använder härifrån" : "Planeter"}</div>${planetList(n)}${alsoUses(n)}</div>
-    <div class="col out"><h3 style="color:var(--out)">Använder (${out.length}) →</h3>${linkItems(out, "target")}</div>`;
+      <div class="sub">${n.kind === "package" ? "What the codebase uses from here" : "Planets"}</div>${planetList(n)}${alsoUses(n)}</div>
+    <div class="col out"><h3 style="color:var(--out)">Uses (${out.length}) →</h3>${linkItems(out, "target")}</div>`;
   document.getElementById("stripC").style.display = "block";
 }
 
@@ -267,8 +267,8 @@ function select(n) {
     flyTo(n, variant === "B" || variant === "D" ? 75 : 140);
   }
   bloom.strength = (variant === "B" || variant === "D") && n ? 0.25 : 0.9;
-  const panelW = variant === "D" && n && innerWidth > 800 ? 414 : 0; // galaxen ska inte gömma sig bakom panelen
-  if (graph.width() !== innerWidth - panelW) graph.width(innerWidth - panelW); // glöden gör text oläslig
+  const panelW = variant === "D" && n && innerWidth > 800 ? 414 : 0; // the galaxy should not hide behind the panel
+  if (graph.width() !== innerWidth - panelW) graph.width(innerWidth - panelW); // the glow makes text unreadable
   data.nodes.forEach(x => x.__sprite && (x.__sprite.material.opacity = dimmed(x) ? 0.08 : 1));
   graph.linkColor(graph.linkColor()).linkWidth(graph.linkWidth()).linkDirectionalParticles(graph.linkDirectionalParticles());
 }
@@ -276,11 +276,11 @@ document.getElementById("panelA").addEventListener("pointerover", e => {
   if (!orbit) return; const row = e.target.closest(".chip[data-planet]");
   orbit.planets.forEach((m, i) => m.scale.setScalar(row && +row.dataset.planet === i ? 2.2 : 1));
 });
-window.__proto = { select, data }; // för felsökning
+window.__proto = { select, data }; // for debugging
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => select(null));
 addEventListener("keydown", e => { if (e.key === "Escape") select(null); });
 
-// ---------- variant-växlare (prototyp-verktyg) ----------
+// ---------- variant switcher (prototype tool) ----------
 const keys = Object.keys(VARIANTS);
 document.getElementById("vlabel").textContent = `${variant} (${VARIANTS[variant]})`;
 const go = d => { const i = (keys.indexOf(variant) + d + keys.length) % keys.length; params.set("variant", keys[i]); location.search = params.toString(); };
