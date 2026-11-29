@@ -1,0 +1,11 @@
+{
+  "name": "galax-prototype",
+  "private": true,
+  "description": "PROTOTYP, slängbar. Svarar på: hur ska galaxen se ut, 2D eller 3D?",
+  "type": "module",
+  "scripts": {
+    "extract": "node extract.mjs",
+    "start": "npx --yes http-server@14.1.1 . -p 5177 -c-1 -o"
+  },
+  "dependencies": { "ts-morph": "28.0.0" }
+}
