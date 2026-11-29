@@ -24,9 +24,9 @@ async function main(): Promise<void> {
 }
 
 /** Reads the codebase in the folder, asking the subfolder question when needed. */
-async function findGalaxy(folder: string): Promise<Galaxy | undefined> {
+async function findGalaxy(folder: string, skipSubfolderNotice = false): Promise<Galaxy | undefined> {
   console.log(`Reading the code in ${folder} …`);
-  const result = await readGalaxy(folder, { onProgress: showProgress });
+  const result = await readGalaxy(folder, { onProgress: showProgress, skipSubfolderNotice });
 
   switch (result.kind) {
     case "galaxy":
@@ -37,6 +37,8 @@ async function findGalaxy(folder: string): Promise<Galaxy | undefined> {
     case "choose-subfolder": {
       const subfolder = await askInTerminal((ask) => askForSubfolder(result.subfolders, ask));
       if (subfolder === undefined) {
+        // Declining a subfolder reads the folder itself, when it has code of its own.
+        if (result.rootHasCode) return findGalaxy(folder, true);
         console.log("No subfolder chosen, so there is no galaxy to show.");
         return undefined;
       }

@@ -126,7 +126,33 @@ describe("code reader finding the codebase", () => {
 
     const result = await readGalaxy(root);
 
-    expect(result).toEqual({ kind: "choose-subfolder", subfolders: ["server", "UI"] });
+    expect(result).toEqual({ kind: "choose-subfolder", subfolders: ["server", "UI"], rootHasCode: true });
+  });
+
+  it("says in the notice when the folder has no code of its own outside the subfolders", async () => {
+    const root = project({
+      "UI/tsconfig.json": "{}",
+      "UI/src/app.ts": "export const app = 1;\n",
+      "node_modules/some-package/index.js": "module.exports = 1;\n",
+      "README.md": "# not code\n",
+    });
+
+    const result = await readGalaxy(root);
+
+    expect(result).toEqual({ kind: "choose-subfolder", subfolders: ["UI"], rootHasCode: false });
+  });
+
+  it("reads the folder itself as the codebase when the subfolder notice is skipped", async () => {
+    const root = project({
+      "UI/tsconfig.json": "{}",
+      "UI/src/app.ts": "export const app = 1;\n",
+      "scripts/build.js": "console.log('build');\n",
+    });
+
+    const result = await readGalaxy(root, { skipSubfolderNotice: true });
+
+    if (result.kind !== "galaxy") throw new Error(`Expected galaxy data, got ${JSON.stringify(result)}`);
+    expect(result.galaxy.stars.map((s) => s.id).sort()).toEqual(["UI/src/app.ts", "scripts/build.js"]);
   });
 
   it("reads every TS/JS file with default settings when there is no tsconfig.json anywhere", async () => {

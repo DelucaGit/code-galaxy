@@ -10,6 +10,7 @@ import { starKindRule } from "./star-kind.js";
 
 /** File types that become stars. */
 const CODE_FILES = "**/*.{ts,tsx,js,jsx,mjs,cjs}";
+const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
 /** Imports of these files become a star's "Also uses", never stars or connections. */
 const ALSO_USES_FILE = /\.(css|scss|sass|less|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|json)$/i;
@@ -29,13 +30,20 @@ const DEFAULT_COMPILER_OPTIONS = {
  */
 export type ReadResult =
   | { kind: "galaxy"; galaxy: Galaxy }
-  | { kind: "choose-subfolder"; subfolders: string[] }
+  | {
+      kind: "choose-subfolder";
+      subfolders: string[];
+      /** Whether the folder has code files of its own outside those subfolders, so it can be read as the codebase instead. */
+      rootHasCode: boolean;
+    }
   | { kind: "no-code"; message: string };
 
 /** Optional settings for the code reader. */
 export type ReadOptions = {
   /** Called before the first file and after each file is read: `read` of `total` code files are done. */
   onProgress?: (read: number, total: number) => void;
+  /** Read the folder itself as the codebase, even when only its subfolders have a tsconfig.json. */
+  skipSubfolderNotice?: boolean;
 };
 
 /** How deep below the folder the code reader looks for subfolders with a tsconfig.json. */
@@ -49,9 +57,9 @@ export async function readGalaxy(folder: string, options: ReadOptions = {}): Pro
   const root = resolve(folder);
   const tsConfigFilePath = join(root, "tsconfig.json");
   const hasTsConfig = existsSync(tsConfigFilePath);
-  if (!hasTsConfig) {
+  if (!hasTsConfig && !options.skipSubfolderNotice) {
     const subfolders = subfoldersWithTsConfig(root);
-    if (subfolders.length > 0) return { kind: "choose-subfolder", subfolders };
+    if (subfolders.length > 0) return { kind: "choose-subfolder", subfolders, rootHasCode: hasCodeOutside(root, subfolders) };
   }
 
   const galaxy = await readCodebase(root, hasTsConfig ? tsConfigFilePath : undefined, options.onProgress);
@@ -166,6 +174,22 @@ function subfoldersWithTsConfig(root: string): string[] {
   };
   visit(root, 1);
   return found.sort((a, b) => a.localeCompare(b));
+}
+
+/** Whether the folder has a (not hidden) code file anywhere outside the given subfolders. */
+function hasCodeOutside(root: string, subfolders: string[]): boolean {
+  const isHidden = hiddenFileRule(root);
+  const visit = (dir: string): boolean =>
+    readdirSync(dir, { withFileTypes: true }).some((entry) => {
+      const path = join(dir, entry.name);
+      const id = toPosix(relative(root, path));
+      if (entry.isDirectory()) {
+        if (ALWAYS_HIDDEN.includes(entry.name) || subfolders.includes(id) || isHidden(`${id}/`)) return false;
+        return visit(path);
+      }
+      return CODE_FILE.test(entry.name) && !isHidden(id);
+    });
+  return visit(root);
 }
 
 /** The package's own files are never read: an import that resolves into node_modules goes to a neighbour galaxy. */
