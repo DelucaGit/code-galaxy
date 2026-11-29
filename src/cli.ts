@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 import { dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { readGalaxy } from "./code-reader/index.js";
+import type { Galaxy } from "./galaxy.js";
 import { openBrowser } from "./open-browser.js";
 import { startGalaxyServer } from "./server.js";
+import { askForSubfolder } from "./subfolder-question.js";
 
 const VIEW_DIR = join(dirname(fileURLToPath(import.meta.url)), "view");
 
 async function main(): Promise<void> {
-  const folder = resolve(process.argv[2] ?? process.cwd());
-  console.log(`Reading the code in ${folder} …`);
-  const galaxy = await readGalaxy(folder);
-
-  if (galaxy.stars.length === 0) {
-    console.log("No TypeScript or JavaScript files found here, so there is no galaxy to show.");
+  const galaxy = await findGalaxy(resolve(process.argv[2] ?? process.cwd()));
+  if (!galaxy) {
     process.exitCode = 1;
     return;
   }
@@ -22,6 +21,37 @@ async function main(): Promise<void> {
   const server = await startGalaxyServer(galaxy, VIEW_DIR);
   console.log(`The galaxy is at ${server.url} (press Ctrl+C to stop).`);
   if (!process.env.CODE_GALAXY_NO_OPEN) openBrowser(server.url);
+}
+
+/** Reads the codebase in the folder, asking the subfolder question when needed. */
+async function findGalaxy(folder: string): Promise<Galaxy | undefined> {
+  console.log(`Reading the code in ${folder} …`);
+  const result = await readGalaxy(folder);
+
+  switch (result.kind) {
+    case "galaxy":
+      return result.galaxy;
+    case "no-code":
+      console.log(result.message);
+      return undefined;
+    case "choose-subfolder": {
+      const subfolder = await askInTerminal((ask) => askForSubfolder(result.subfolders, ask));
+      if (subfolder === undefined) {
+        console.log("No subfolder chosen, so there is no galaxy to show.");
+        return undefined;
+      }
+      return findGalaxy(join(folder, subfolder));
+    }
+  }
+}
+
+async function askInTerminal<T>(use: (ask: (question: string) => Promise<string>) => Promise<T>): Promise<T> {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await use((question) => terminal.question(question));
+  } finally {
+    terminal.close();
+  }
 }
 
 main().catch((error: unknown) => {

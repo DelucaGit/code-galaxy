@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { readGalaxy } from "../src/code-reader/index.js";
+import type { Galaxy } from "../src/galaxy.js";
 import { createFixtureProject } from "./fixture.js";
 
 let cleanup: (() => void) | undefined;
@@ -11,6 +12,13 @@ function project(files: Record<string, string>): string {
   return fixture.root;
 }
 
+/** Reads the folder and expects galaxy data back (not a notice). */
+async function readGalaxyData(root: string): Promise<Galaxy> {
+  const result = await readGalaxy(root);
+  if (result.kind !== "galaxy") throw new Error(`Expected galaxy data, got ${JSON.stringify(result)}`);
+  return result.galaxy;
+}
+
 describe("code reader", () => {
   it("makes one star per code file, coloured by its folder", async () => {
     const root = project({
@@ -18,7 +26,7 @@ describe("code reader", () => {
       "src/components/Button.tsx": "export function Button() { return null; }\n",
     });
 
-    const galaxy = await readGalaxy(root);
+    const galaxy = await readGalaxyData(root);
 
     const stars = galaxy.stars.map((s) => ({ id: s.id, folder: s.folder })).sort((a, b) => a.id.localeCompare(b.id));
     expect(stars).toEqual([
@@ -36,7 +44,7 @@ describe("code reader connections", () => {
       "src/lib/math.ts": "export function add(a: number, b: number) { return a + b; }\n",
     });
 
-    const galaxy = await readGalaxy(root);
+    const galaxy = await readGalaxyData(root);
 
     const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort();
     expect(connections).toEqual([
@@ -44,5 +52,77 @@ describe("code reader connections", () => {
       "src/main.ts -> src/components/Button.tsx",
       "src/main.ts -> src/lib/math.ts",
     ]);
+  });
+});
+
+describe("code reader with a tsconfig.json", () => {
+  it("turns an @/ path alias into a connection to the right star", async () => {
+    const root = project({
+      "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } } }),
+      "src/app.ts": 'import { add } from "@/lib/math";\nconsole.log(add(1, 2));\n',
+      "src/lib/math.ts": "export function add(a: number, b: number) { return a + b; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/app.ts -> src/lib/math.ts"]);
+  });
+
+  it("makes stars of .js and .jsx files even when the tsconfig.json does not allow JS", async () => {
+    const root = project({
+      "tsconfig.json": JSON.stringify({ compilerOptions: { allowJs: false }, include: ["src/**/*.ts"] }),
+      "src/app.ts": 'import { legacy } from "./legacy.js";\nconsole.log(legacy);\n',
+      "src/legacy.js": "export const legacy = 1;\n",
+      "src/Widget.jsx": "export function Widget() { return null; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((s) => s.id).sort()).toEqual(["src/Widget.jsx", "src/app.ts", "src/legacy.js"]);
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/app.ts -> src/legacy.js"]);
+  });
+});
+
+describe("code reader finding the codebase", () => {
+  it("gives a choose-a-subfolder notice when only subfolders have a tsconfig.json", async () => {
+    const root = project({
+      "UI/tsconfig.json": "{}",
+      "UI/src/app.ts": "export const app = 1;\n",
+      "server/tsconfig.json": "{}",
+      "server/index.ts": "export const server = 1;\n",
+      "node_modules/some-package/tsconfig.json": "{}",
+      "scripts/build.js": "console.log('build');\n",
+    });
+
+    const result = await readGalaxy(root);
+
+    expect(result).toEqual({ kind: "choose-subfolder", subfolders: ["server", "UI"] });
+  });
+
+  it("reads every TS/JS file with default settings when there is no tsconfig.json anywhere", async () => {
+    const root = project({
+      "a.ts": "export const a = 1;\n",
+      "b.tsx": "export const b = 1;\n",
+      "lib/c.js": "export const c = 1;\n",
+      "lib/d.jsx": "export const d = 1;\n",
+      "lib/e.mjs": "export const e = 1;\n",
+      "lib/f.cjs": "module.exports = 1;\n",
+      "README.md": "# not code\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((s) => s.id).sort()).toEqual(["a.ts", "b.tsx", "lib/c.js", "lib/d.jsx", "lib/e.mjs", "lib/f.cjs"]);
+  });
+
+  it("gives an understandable message when the folder has no TS/JS files", async () => {
+    const root = project({ "README.md": "# not code\n", "data/info.json": "{}" });
+
+    const result = await readGalaxy(root);
+
+    expect(result).toEqual({
+      kind: "no-code",
+      message: expect.stringContaining("No TypeScript or JavaScript files"),
+    });
   });
 });
