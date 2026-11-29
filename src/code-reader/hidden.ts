@@ -11,13 +11,14 @@ export const ALWAYS_HIDDEN = ["node_modules", "dist", "out", ".next", ".git"];
  *
  * Hidden are: the ALWAYS_HIDDEN folders, everything matched by `.gitignore` files (as git reads
  * them: each file's patterns apply relative to its own folder, deeper files win, and nothing inside
- * an ignored folder comes back), and everything matched by the file lines of the root `.galaxignore`.
+ * an ignored folder comes back), and everything matched by `galaxignoreFileLines` (the file lines of the
+ * root `.galaxignore`, from `readGalaxignore`).
  * When the project is a subfolder of a git repo, the `.gitignore` files between the repo root and
  * the project count too; nothing above the repo root (or above the project, outside a repo) is read.
  */
-export function hiddenFileRule(root: string): (relativePath: string) => boolean {
+export function hiddenFileRule(root: string, galaxignoreFileLines: string[]): (relativePath: string) => boolean {
   const alwaysHidden = ignore().add(ALWAYS_HIDDEN.map((name) => `${name}/`));
-  const galaxignore = ignore().add(readGalaxignore(root).fileLines);
+  const galaxignore = ignore().add(galaxignoreFileLines);
 
   const top = gitRepoRootAbove(root) ?? root;
   const prefix = relative(top, root).split(sep).filter(Boolean);
@@ -61,12 +62,15 @@ export function hiddenFileRule(root: string): (relativePath: string) => boolean 
   };
 }
 
+/** The root `.galaxignore`, split into file lines (gitignore syntax) and package lines. */
+export type Galaxignore = { fileLines: string[]; packageLines: string[] };
+
 /**
  * Splits the root `.galaxignore` into file lines and package lines. A line is a package line when it
  * starts with `pkg:` (which is dropped, e.g. `pkg:lodash`) or with `@` (a scope, e.g. `@types/*`),
  * optionally after a `!`. Every other line is a file line in gitignore syntax.
  */
-export function readGalaxignore(root: string): { fileLines: string[]; packageLines: string[] } {
+export function readGalaxignore(root: string): Galaxignore {
   const fileLines: string[] = [];
   const packageLines: string[] = [];
   for (const line of (readIfExists(join(root, ".galaxignore")) ?? "").split(/\r?\n/)) {

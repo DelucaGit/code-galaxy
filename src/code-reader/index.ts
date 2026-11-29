@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star } from "../galaxy.js";
-import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
+import { ALWAYS_HIDDEN, hiddenFileRule, readGalaxignore, type Galaxignore } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
 import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
 import { planetsOf } from "./planets.js";
@@ -57,12 +57,15 @@ export async function readGalaxy(folder: string, options: ReadOptions = {}): Pro
   const root = resolve(folder);
   const tsConfigFilePath = join(root, "tsconfig.json");
   const hasTsConfig = existsSync(tsConfigFilePath);
+  const galaxignore = readGalaxignore(root);
   if (!hasTsConfig && !options.skipSubfolderNotice) {
     const subfolders = subfoldersWithTsConfig(root);
-    if (subfolders.length > 0) return { kind: "choose-subfolder", subfolders, rootHasCode: hasCodeOutside(root, subfolders) };
+    if (subfolders.length > 0) {
+      return { kind: "choose-subfolder", subfolders, rootHasCode: hasCodeOutside(root, subfolders, galaxignore) };
+    }
   }
 
-  const galaxy = await readCodebase(root, hasTsConfig ? tsConfigFilePath : undefined, options.onProgress);
+  const galaxy = await readCodebase(root, hasTsConfig ? tsConfigFilePath : undefined, galaxignore, options.onProgress);
   if (galaxy.stars.length === 0) {
     return {
       kind: "no-code",
@@ -75,6 +78,7 @@ export async function readGalaxy(folder: string, options: ReadOptions = {}): Pro
 async function readCodebase(
   root: string,
   tsConfigFilePath: string | undefined,
+  galaxignore: Galaxignore,
   onProgress: ReadOptions["onProgress"],
 ): Promise<Galaxy> {
   const project = tsConfigFilePath
@@ -87,7 +91,7 @@ async function readCodebase(
   ]);
 
   const idOf = (file: SourceFile) => toPosix(relative(root, file.getFilePath()));
-  const isHidden = hiddenFileRule(root);
+  const isHidden = hiddenFileRule(root, galaxignore.fileLines);
   const files = project.getSourceFiles().filter((file) => !isHidden(idOf(file)));
   const fileIds = files.map(idOf);
   const { outDir, rootDir } = project.getCompilerOptions();
@@ -101,7 +105,7 @@ async function readCodebase(
 
   const starIds = new Set(stars.map((star) => star.id));
   const neighbourGalaxies = new Map<string, Star>();
-  const isHiddenPackage = hiddenPackageRule(root);
+  const isHiddenPackage = hiddenPackageRule(galaxignore.packageLines);
   /** The star an import reaches: one of the codebase's stars, a neighbour galaxy, or nothing (hidden). */
   const targetOf = (reference: ModuleReference): string | undefined => {
     const { target } = reference;
@@ -179,8 +183,8 @@ function subfoldersWithTsConfig(root: string): string[] {
 }
 
 /** Whether the folder has a (not hidden) code file anywhere outside the given subfolders. */
-function hasCodeOutside(root: string, subfolders: string[]): boolean {
-  const isHidden = hiddenFileRule(root);
+function hasCodeOutside(root: string, subfolders: string[], galaxignore: Galaxignore): boolean {
+  const isHidden = hiddenFileRule(root, galaxignore.fileLines);
   const visit = (dir: string): boolean =>
     readdirSync(dir, { withFileTypes: true }).some((entry) => {
       const path = join(dir, entry.name);
