@@ -8,6 +8,7 @@ import { moduleReferencesOf, type ModuleReference } from "./module-references.js
 import { hiddenPackageRule, packageNameOf } from "./neighbour-galaxies.js";
 import { planetsOf } from "./planets.js";
 import { starKindRule } from "./star-kind.js";
+import { uniqueSorted, usedExportLinesOf } from "./used-exports.js";
 
 /** File types that become stars. */
 const CODE_FILES = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
@@ -143,9 +144,14 @@ async function readCodebase(
       if (!to || !starIds.has(to) || to === from) continue;
       let entry = byTarget.get(to);
       if (!entry) {
-        entry = { connection: { from, to, dataFlow: [] }, importedNames: [] };
+        entry = { connection: { from, to, dataFlow: [], importLines: [], usedExportLines: [] }, importedNames: [] };
         byTarget.set(to, entry);
         connections.push(entry);
+      }
+      entry.connection.importLines.push(reference.lines);
+      // A neighbour galaxy's files are never read, so it has no export lines.
+      if (!neighbourGalaxies.has(to) && reference.target) {
+        entry.connection.usedExportLines.push(...usedExportLinesOf(reference.target, reference.usedExports()));
       }
       for (const imported of reference.names()) {
         const text = formatImportedName(imported);
@@ -153,6 +159,10 @@ async function readCodebase(
         entry.connection.dataFlow.push(text);
         entry.importedNames.push(imported);
       }
+    }
+    for (const { connection } of byTarget.values()) {
+      connection.importLines.sort((a, b) => a.start - b.start);
+      connection.usedExportLines = uniqueSorted(connection.usedExportLines);
     }
     await reportProgress(onProgress, index + 1, files.length);
   }

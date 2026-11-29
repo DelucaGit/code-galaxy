@@ -27,11 +27,18 @@ export type Star = {
   alsoUses: string[];
 };
 
+/** Lines in a file, 1-based and inclusive (a multi-line import is one range). */
+export type LineRange = { start: number; end: number };
+
 export type Connection = {
   from: string;
   to: string;
   /** Imported names as "name: type". */
   dataFlow: string[];
+  /** Where `from`'s code imports `to`: import/export-from declarations and require()/import() calls. Lines in `from`. */
+  importLines: LineRange[];
+  /** The exported declarations of `to` that `from` uses, by the names it imports. Lines in `to`. Empty for neighbour galaxies. */
+  usedExportLines: LineRange[];
 };
 
 export type Galaxy = {
