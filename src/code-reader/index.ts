@@ -2,12 +2,10 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star } from "../galaxy.js";
+import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
 
 /** File types that become stars. */
 const CODE_FILES = "**/*.{ts,tsx,js,jsx,mjs,cjs}";
-
-/** Folders that are never read (later tickets grow this into the full hiding rules). */
-const ALWAYS_HIDDEN = ["node_modules", "dist", "out", ".next", ".git"];
 
 /** Settings used when the codebase has no tsconfig.json. */
 const DEFAULT_COMPILER_OPTIONS = {
@@ -63,8 +61,9 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
     ...ALWAYS_HIDDEN.map((name) => `!${toPosix(root)}/**/${name}/**`),
   ]);
 
-  const files = project.getSourceFiles();
   const idOf = (file: SourceFile) => toPosix(relative(root, file.getFilePath()));
+  const isHidden = hiddenFileRule(root);
+  const files = project.getSourceFiles().filter((file) => !isHidden(idOf(file)));
 
   const stars: Star[] = files.map((file) => {
     const id = idOf(file);

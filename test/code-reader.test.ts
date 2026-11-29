@@ -126,3 +126,65 @@ describe("code reader finding the codebase", () => {
     });
   });
 });
+
+describe("code reader hidden files", () => {
+  const starIds = (galaxy: Galaxy) => galaxy.stars.map((s) => s.id).sort();
+
+  it("never makes stars of files in generated folders or node_modules", async () => {
+    const root = project({
+      "src/main.ts": "export const start = 1;\n",
+      ".next/server/page.js": "module.exports = {};\n",
+      "dist/main.js": "export const start = 1;\n",
+      "out/index.js": "export {};\n",
+      "node_modules/left-pad/index.js": "module.exports = () => {};\n",
+      "packages/app/dist/bundle.js": "export {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("never makes stars of files matched by .gitignore", async () => {
+    const root = project({
+      ".gitignore": "# build output\ngenerated/\n*.local.ts\n!keep.local.ts\n",
+      "src/main.ts": "export const start = 1;\n",
+      "src/secrets.local.ts": "export const key = 1;\n",
+      "src/keep.local.ts": "export const keep = 1;\n",
+      "generated/api.ts": "export const api = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/keep.local.ts", "src/main.ts"]);
+  });
+
+  it("never makes stars of files matched by .galaxignore, using gitignore syntax", async () => {
+    const root = project({
+      ".galaxignore": "**/*.test.*\nscripts/\n",
+      "src/main.ts": "export const start = 1;\n",
+      "src/main.test.ts": 'import { start } from "./main";\nconsole.log(start);\n',
+      "src/deep/util.test.tsx": "export {};\n",
+      "scripts/release.mjs": "export {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("makes no connection for imports into a hidden file", async () => {
+    const root = project({
+      ".gitignore": "src/generated/\n",
+      ".galaxignore": "src/legacy.ts\n",
+      "src/main.ts": 'import { api } from "./generated/api";\nimport { old } from "./legacy";\nimport { add } from "./math";\nconsole.log(api, old, add);\n',
+      "src/generated/api.ts": "export const api = 1;\n",
+      "src/legacy.ts": "export const old = 1;\n",
+      "src/math.ts": "export const add = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/main.ts -> src/math.ts"]);
+  });
+});
