@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readGalaxy } from "../src/code-reader/index.js";
 import type { Galaxy } from "../src/galaxy.js";
@@ -225,6 +226,50 @@ describe("code reader hidden files", () => {
     });
 
     const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("honours .gitignore files in subfolders, relative to their own folder", async () => {
+    const root = project({
+      ".gitignore": "*.local.ts\n",
+      "src/main.ts": "export const start = 1;\n",
+      "src/.gitignore": "generated/\n/only-here.ts\n!keep.local.ts\n",
+      "src/generated/api.ts": "export const api = 1;\n",
+      "src/only-here.ts": "export const a = 1;\n",
+      "src/deep/only-here.ts": "export const b = 1;\n",
+      "src/keep.local.ts": "export const keep = 1;\n",
+      "src/secrets.local.ts": "export const key = 1;\n",
+      "generated/root.ts": "export const root = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["generated/root.ts", "src/deep/only-here.ts", "src/keep.local.ts", "src/main.ts"]);
+  });
+
+  it("honours .gitignore files between the git repo root and a codebase in a subfolder", async () => {
+    const repo = project({
+      ".git/HEAD": "ref: refs/heads/main\n",
+      ".gitignore": "*.local.ts\n",
+      "packages/.gitignore": "/app/legacy/\n",
+      "packages/app/src/main.ts": "export const start = 1;\n",
+      "packages/app/src/secrets.local.ts": "export const key = 1;\n",
+      "packages/app/legacy/old.ts": "export const old = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(join(repo, "packages", "app"));
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("reads no .gitignore above the codebase folder when there is no git repo", async () => {
+    const outer = project({
+      ".gitignore": "*.ts\n",
+      "app/src/main.ts": "export const start = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(join(outer, "app"));
 
     expect(starIds(galaxy)).toEqual(["src/main.ts"]);
   });

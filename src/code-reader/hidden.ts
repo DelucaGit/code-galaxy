@@ -1,22 +1,74 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import ignore from "ignore";
+import { dirname, join, relative, sep } from "node:path";
+import ignore, { type Ignore } from "ignore";
 
 /** Folders that are always hidden: generated output and installed packages. */
 export const ALWAYS_HIDDEN = ["node_modules", "dist", "out", ".next", ".git"];
 
-/** Files in the project root whose lines (gitignore syntax) hide files. */
-const IGNORE_FILES = [".gitignore", ".galaxignore"];
-
 /**
  * Builds the rule that decides whether a file is hidden.
- * Takes a path relative to the project root, with forward slashes.
+ * Takes a path relative to the project root, with forward slashes (a trailing slash means a folder).
+ *
+ * Hidden are: the ALWAYS_HIDDEN folders, everything matched by `.gitignore` files (as git reads
+ * them: each file's patterns apply relative to its own folder, deeper files win, and nothing inside
+ * an ignored folder comes back), and everything matched by the root `.galaxignore`.
+ * When the project is a subfolder of a git repo, the `.gitignore` files between the repo root and
+ * the project count too; nothing above the repo root (or above the project, outside a repo) is read.
  */
 export function hiddenFileRule(root: string): (relativePath: string) => boolean {
-  const rules = ignore().add(ALWAYS_HIDDEN.map((name) => `${name}/`));
-  for (const name of IGNORE_FILES) {
-    const path = join(root, name);
-    if (existsSync(path)) rules.add(readFileSync(path, "utf8"));
+  const alwaysHidden = ignore().add(ALWAYS_HIDDEN.map((name) => `${name}/`));
+  const galaxignore = ignore().add(readIfExists(join(root, ".galaxignore")) ?? "");
+
+  const top = gitRepoRootAbove(root) ?? root;
+  const prefix = relative(top, root).split(sep).filter(Boolean);
+  const gitignores = new Map<string, Ignore | undefined>();
+  const gitignoreIn = (dir: string): Ignore | undefined => {
+    if (!gitignores.has(dir)) {
+      const text = readIfExists(join(top, dir, ".gitignore"));
+      gitignores.set(dir, text === undefined ? undefined : ignore().add(text));
+    }
+    return gitignores.get(dir);
+  };
+
+  /** Whether the .gitignore files hide this path (segments relative to `top`). */
+  const gitignored = (segments: string[], isFolder: boolean): boolean => {
+    let ignored = false;
+    for (let depth = 0; depth < segments.length; depth++) {
+      const rules = gitignoreIn(segments.slice(0, depth).join("/"));
+      if (!rules) continue;
+      const path = segments.slice(depth).join("/") + (isFolder ? "/" : "");
+      const result = rules.test(path);
+      if (result.ignored) ignored = true;
+      else if (result.unignored) ignored = false;
+    }
+    return ignored;
+  };
+
+  return (relativePath) => {
+    if (alwaysHidden.ignores(relativePath)) return true;
+    const galaxy = galaxignore.test(relativePath);
+    if (galaxy.ignored) return true;
+    if (galaxy.unignored) return false;
+
+    const isFolder = relativePath.endsWith("/");
+    const segments = relativePath.split("/").filter(Boolean);
+    // Git does not look inside an ignored folder, so check each folder on the way down first.
+    for (let length = 1; length <= segments.length; length++) {
+      const lastIsFolder = length < segments.length || isFolder;
+      if (gitignored([...prefix, ...segments.slice(0, length)], lastIsFolder)) return true;
+    }
+    return false;
+  };
+}
+
+/** The nearest folder at or above `folder` that holds `.git`, if any. */
+function gitRepoRootAbove(folder: string): string | undefined {
+  for (let dir = folder; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return undefined;
   }
-  return (relativePath) => rules.ignores(relativePath);
+}
+
+function readIfExists(path: string): string | undefined {
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
 }
