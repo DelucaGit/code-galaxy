@@ -3,9 +3,6 @@ import { builtinModules } from "node:module";
 import { join } from "node:path";
 import ignore from "ignore";
 
-/** Star ids of neighbour galaxies start with this, followed by the package name. */
-export const NEIGHBOUR_GALAXY_PREFIX = "pkg:";
-
 /**
  * The package an import specifier points to (`react`, `@scope/name`), or undefined when it is not a package:
  * relative and absolute paths, Node's built-in modules, and specifiers that look like path aliases (`@/x`, `~/x`, `#x`).

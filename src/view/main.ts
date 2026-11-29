@@ -1,7 +1,7 @@
 import ForceGraph3D, { type ForceGraph3DInstance } from "3d-force-graph";
 import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import type { Galaxy, Star } from "../galaxy.js";
+import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createSidePanel, type PanelConnection } from "./side-panel.js";
 import { buildSolarSystem, textSprite, type SolarSystem } from "./solar-system.js";
 
@@ -308,8 +308,6 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
 }
 
 const NEIGHBOUR_GALAXY = "neighbour-galaxy";
-/** Same prefix as the code reader gives neighbour galaxy ids. */
-const NEIGHBOUR_GALAXY_PREFIX = "pkg:";
 
 /** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
 function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<StarNode, ConnectionLink>, links: ConnectionLink[]): void {
