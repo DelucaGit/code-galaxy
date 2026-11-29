@@ -2,7 +2,7 @@ import ForceGraph3D, { type ForceGraph3DInstance } from "3d-force-graph";
 import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
-import { createSidePanel, type PanelConnection } from "./side-panel.js";
+import { createCodeView, type CodeView } from "./code-view.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import { buildSolarSystem, planetsOf, textSprite, type SolarSystem, type SolarSystemPlanet } from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
@@ -184,7 +184,7 @@ function drawGalaxy(
       graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      installSmokeTestHooks(smokeTestHooks(graph, groups, selection));
+      installSmokeTestHooks(smokeTestHooks(graph, groups, selection, codeView));
     })
     // Planets are children of the selected star's 3D object, so the library reports a click on one as a click on
     // the selected star, or on the background when the pointer is on a planet's line.
@@ -204,14 +204,7 @@ function drawGalaxy(
   graph.scene().add(starrySky());
 
   const panelElement = document.getElementById("side-panel")!;
-  const panel = createSidePanel(panelElement, {
-    nameOf,
-    onNavigate: (id) => {
-      const star = stars.find((candidate) => candidate.id === id);
-      if (star && star.kind !== "neighbour-galaxy") select(star);
-    },
-    onClose: () => select(null),
-  });
+  const codeView = createCodeView(panelElement, { onClose: () => select(null) });
   /**
    * The 3D area shrinks so the selected star is not hidden behind the panel: by its width in wide windows,
    * by its height in narrow ones, where the panel is a bottom sheet (see index.html).
@@ -237,16 +230,9 @@ function drawGalaxy(
         if (endId(connection.target) === star.id) selection.usedByIds.add(endId(connection.source));
       }
       showSolarSystem(star);
-      const connectionsTo = (ids: Set<string>, side: "source" | "target", other: "source" | "target"): PanelConnection[] =>
-        connections
-          .filter((connection) => endId(connection[other]) === star.id && ids.has(endId(connection[side])))
-          .map((connection) => {
-            const id = endId(connection[side]);
-            return { id, kind: stars.find((candidate) => candidate.id === id)?.kind ?? "star", dataFlow: connection.dataFlow };
-          });
-      panel.show(star, connectionsTo(selection.usesIds, "target", "source"), connectionsTo(selection.usedByIds, "source", "target"));
+      codeView.show(star);
     } else {
-      panel.hide();
+      codeView.hide();
     }
     // The rest of the galaxy dims and the glow is toned down, so the text is readable.
     for (const shown of stars) {
@@ -434,6 +420,7 @@ function smokeTestHooks(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
   groups: Map<string, THREE.Group>,
   selection: StarSelection,
+  codeView: CodeView,
 ): SmokeTestHooks {
   const onScreen = (object: THREE.Object3D) => {
     const position = object.getWorldPosition(new THREE.Vector3());
@@ -465,6 +452,7 @@ function smokeTestHooks(
       const [a, b] = [connection.source, connection.target] as GraphStar[];
       return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
     },
+    highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
   };
 }

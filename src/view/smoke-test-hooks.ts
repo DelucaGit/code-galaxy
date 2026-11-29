@@ -13,6 +13,10 @@
  *
  * The planet tooltip is `#planet-tip`: it shows the data flow while the pointer is on a planet or its line.
  *
+ * The code view is `#side-panel`: a `.code-header` ("path · kind") and one `.code-line` per line of the file,
+ * each with a `.line-number` and a `.line-text` of Prism `.token` spans. Lit-up lines have `.is-highlighted`,
+ * and `.code-body[data-tone]` says their colour ("uses" gold, "used-by" blue).
+ *
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
 
@@ -30,6 +34,8 @@ export interface SmokeTestHooks {
   planetLineMidpointOnScreen(id: string): ScreenPoint | null;
   /** Where the middle of a connection (by its index in the graph data) is on screen. */
   connectionMidpointOnScreen(index: number): ScreenPoint;
+  /** The line numbers (1-based) lit up in the code view, in order; empty when none are. */
+  highlightedCodeLines(): number[];
   /** Each star's position in the 3D layout, by star id. */
   starPositions(): Record<string, [number, number, number]>;
 }

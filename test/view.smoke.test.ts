@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
+import { createFixtureProject } from "./fixture.js";
 
 const smallGalaxy: Galaxy = {
   codebase: "smoke-test",
@@ -72,19 +73,41 @@ async function launchBrowser(): Promise<Browser> {
   throw new Error(`No browser for the view smoke test: searched for an installed Chrome and Edge.\n${howToFix}`);
 }
 
+/** The small galaxy's own files, served by /source. Button.tsx has a block comment over several lines and markup in a string. */
+const sourceFiles = {
+  "src/main.ts": 'import { Button } from "./components/Button";\nButton();\n',
+  "src/components/Button.tsx": [
+    'import { useState } from "react";',
+    'import { add } from "../lib/math";',
+    "",
+    "/**",
+    " * A button.",
+    " */",
+    "export function Button() {",
+    "  const html = \"<script>document.body.dataset.hacked = 'yes'</script>\";",
+    "  return <b>{add(1, 2)}{html}</b>;",
+    "}",
+    "",
+  ].join("\n"),
+  "src/lib/math.ts": 'import { Button } from "../components/Button";\nexport const add = (a: number, b: number) => a + b;\n',
+  "src/lib/math.test.ts": 'import { add } from "./math";\nconsole.log(add(2, 2));\n',
+};
+
 let browser: Browser | undefined;
 let server: GalaxyServer;
+const project = createFixtureProject(sourceFiles);
 
 beforeAll(async () => {
   if (skipReason) return;
   execFileSync(process.execPath, ["scripts/build-view.mjs"], { stdio: "inherit" });
-  server = await startGalaxyServer(smallGalaxy, join(process.cwd(), "dist", "view"));
+  server = await startGalaxyServer(smallGalaxy, join(process.cwd(), "dist", "view"), { codebaseRoot: project.root });
   browser = await launchBrowser();
 }, 60_000);
 
 afterAll(async () => {
   await browser?.close();
   await server?.close();
+  project.cleanup();
 });
 
 describe("galaxy view (smoke)", () => {
@@ -139,12 +162,16 @@ describe("galaxy view (smoke)", () => {
     await page.close();
   }, 40_000);
 
-  it("opens the solar system and side panel on click, and closes it again", async (context) => {
+  it("opens the solar system and code view on click, and closes it again", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
     const errors: string[] = [];
+    const foreignRequests: string[] = [];
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => {
+      if (!request.url().startsWith(server.url) && !request.url().startsWith("data:")) foreignRequests.push(request.url());
+    });
     await page.goto(server.url);
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
 
@@ -203,20 +230,36 @@ describe("galaxy view (smoke)", () => {
       { id: "src/lib/math.ts", colour: "gold" },
       { id: "src/main.ts", colour: "blue" },
     ]);
+    // The code view: a "path · kind" header and the whole file, one line element per line with its line number.
+    const codeLines = panel.locator(".code-line");
+    expect(await panel.locator(".code-header").textContent()).toContain("src/components/Button.tsx · star");
+    await expect.poll(() => codeLines.count(), slow).toBe(11);
+    expect(await codeLines.nth(0).locator(".line-number").textContent()).toBe("1");
+    expect(await codeLines.nth(10).locator(".line-number").textContent()).toBe("11");
+    expect(await codeLines.nth(1).textContent()).toContain('import { add } from "../lib/math";');
+    // Syntax highlighting, with the block comment split at its line breaks so each line has its own part of it.
+    expect(await codeLines.nth(6).locator(".token.keyword").count()).toBeGreaterThan(0);
+    for (const line of [3, 4, 5]) expect(await codeLines.nth(line).locator(".token.comment").count()).toBe(1);
+    // Markup in the file is shown as text and does not change the page.
+    expect(await codeLines.nth(7).textContent()).toContain("<script>document.body.dataset.hacked = 'yes'</script>");
+    expect(await codeLines.nth(8).textContent()).toContain("<b>{add(1, 2)}{html}</b>");
+    expect(await panel.locator("script, b").count()).toBe(0);
+    expect(await page.getAttribute("body", "data-hacked")).toBeNull();
+    // Only the code: no connection lists or planet rows.
     const text = (await panel.textContent()) ?? "";
-    for (const expected of ["src/components/Button.tsx", "star", "Button", "component", "ButtonProps", "math.ts", "add: (a: number, b: number) => number", "react", "main.ts"]) {
-      expect(text).toContain(expected);
-    }
-    // HTML in names and types is shown as text.
-    expect(text).toContain("() => <b>Element</b>");
-    expect(text).toContain("src/components/<i>button</i>.css");
-    expect(await panel.locator("b, i").count()).toBe(0);
+    for (const gone of ["Uses", "Used by", "Planets", "Also uses"]) expect(text).not.toContain(gone);
+    expect(await panel.locator("a").count()).toBe(0);
+    // Nothing is highlighted until a planet is hovered (#24).
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).highlightedCodeLines())).toEqual([]);
 
-    // The selected star is not hidden behind the panel.
+    // The panel is about 45% of the window wide, and the selected star is not hidden behind it.
     await page.waitForTimeout(1300); // fly-in
     const star = (await starOnScreen("src/components/Button.tsx"))!;
     const panelBox = (await panel.boundingBox())!;
+    expect(panelBox.width / 1280).toBeGreaterThan(0.4);
+    expect(panelBox.width / 1280).toBeLessThan(0.5);
     expect(star.x).toBeLessThan(panelBox.x);
+    expect(star.x).toBeGreaterThan(0);
 
     // In a narrow window the panel does not cover the selected star either.
     await page.setViewportSize({ width: 600, height: 800 });
@@ -230,6 +273,9 @@ describe("galaxy view (smoke)", () => {
       narrowStar.y <= narrowPanelBox.y + narrowPanelBox.height;
     expect(covered).toBe(false);
     expect(narrowStar.y).toBeGreaterThan(0);
+    // The bottom sheet shows the code view.
+    expect(narrowPanelBox.y).toBeGreaterThan(300);
+    expect(await codeLines.nth(0).isVisible()).toBe(true);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(500);
 
@@ -290,6 +336,10 @@ describe("galaxy view (smoke)", () => {
       for (let wait = 0; wait < 10 && (await selectedStar()) !== "src/lib/math.ts"; wait++) await page.waitForTimeout(200);
     }
     expect(await selectedStar()).toBe("src/lib/math.ts");
+    // The code view switches to its code.
+    expect(await panel.locator(".code-header").textContent()).toContain("src/lib/math.ts · star");
+    await expect.poll(() => codeLines.nth(1).textContent(), slow).toContain("export const add");
+    expect(await codeLines.count()).toBe(3);
     expect(await planets()).toEqual([
       { id: "src/components/Button.tsx", colour: "gold" },
       { id: "src/lib/math.test.ts", colour: "blue" },
@@ -318,6 +368,7 @@ describe("galaxy view (smoke)", () => {
     await expect.poll(() => panel.isVisible(), slow).toBe(false);
 
     expect(errors).toEqual([]);
+    expect(foreignRequests).toEqual([]);
     await page.close();
   }, 90_000);
 });
