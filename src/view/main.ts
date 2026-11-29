@@ -5,6 +5,7 @@ import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createSidePanel, type PanelConnection } from "./side-panel.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import { buildSolarSystem, textSprite, type SolarSystem } from "./solar-system.js";
+import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
 /** The library replaces source and target ids with the star objects once the layout starts. */
@@ -161,7 +162,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      exposeForSmokeTest(graph);
+      installSmokeTestHooks(smokeTestHooks(graph, groups, selection));
     })
     .onNodeClick((star) => select(star))
     .onBackgroundClick(() => select(null))
@@ -295,22 +296,6 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     tip.style.top = `${event.clientY + 14}px`;
     tip.hidden = false;
   });
-
-  /** Lets the smoke test click a star and hover a planet like a user would. */
-  const onScreen = (object: THREE.Object3D) => {
-    const position = object.getWorldPosition(new THREE.Vector3());
-    return graph.graph2ScreenCoords(position.x, position.y, position.z);
-  };
-  Object.assign(window, {
-    starOnScreen: (id: string) => {
-      const group = groups.get(id);
-      return group ? onScreen(group) : null;
-    },
-    planetOnScreen: (index: number) => {
-      const planet = selection.solarSystem?.planets[index];
-      return planet ? onScreen(planet) : null;
-    },
-  });
   return graph;
 }
 
@@ -405,15 +390,32 @@ function endId(end: string | GraphStar): string {
   return typeof end === "string" ? end : end.id;
 }
 
-/** Lets the smoke test find where a connection is on screen, to hover it like a user would. */
-function exposeForSmokeTest(graph: ForceGraph3DInstance<GraphStar, GraphConnection>): void {
-  (window as unknown as { connectionMidpointOnScreen: (index: number) => { x: number; y: number } }).connectionMidpointOnScreen = (index) => {
-    const connection = graph.graphData().links[index]!;
-    const [a, b] = [connection.source, connection.target] as GraphStar[];
-    return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
+/** Lets the smoke test find stars, planets and connections on screen, to click and hover them like a user would. */
+function smokeTestHooks(
+  graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
+  groups: Map<string, THREE.Group>,
+  selection: StarSelection,
+): SmokeTestHooks {
+  const onScreen = (object: THREE.Object3D) => {
+    const position = object.getWorldPosition(new THREE.Vector3());
+    return graph.graph2ScreenCoords(position.x, position.y, position.z);
   };
-  (window as unknown as { starPositions: () => Record<string, [number, number, number]> }).starPositions = () =>
-    Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]]));
+  return {
+    starOnScreen: (id) => {
+      const group = groups.get(id);
+      return group ? onScreen(group) : null;
+    },
+    planetOnScreen: (index) => {
+      const planet = selection.solarSystem?.planets[index];
+      return planet ? onScreen(planet) : null;
+    },
+    connectionMidpointOnScreen: (index) => {
+      const connection = graph.graphData().links[index]!;
+      const [a, b] = [connection.source, connection.target] as GraphStar[];
+      return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
+    },
+    starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
+  };
 }
 
 /** Entry point. Kept as the last statement so every module-level const and class above is initialised before it runs. */

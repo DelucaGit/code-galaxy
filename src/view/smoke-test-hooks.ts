@@ -1,0 +1,33 @@
+/**
+ * The functions the view puts on the page's global object so the smoke test (test/view.smoke.test.ts)
+ * can find things on screen and click or hover them like a user would. main.ts installs them all in
+ * one place, once the galaxy is laid out; the smoke test reads them with
+ * `globalThis as unknown as SmokeTestHooks` inside `page.evaluate`.
+ *
+ * Besides these, the view sets a few attributes on <body> as readiness and state signals, which the
+ * smoke test also reads:
+ * - `data-galaxy="ready"`: the layout has settled and the hooks below are installed.
+ * - `data-bloom="on" | "off"`: whether the bloom glow is drawn (off for large galaxies).
+ * - `data-visible-stars`: how many stars the visibility toggles currently show.
+ * - `data-selected-star`: the id of the clicked star, or empty.
+ *
+ * This file uses no DOM types, so the Node-side test project can import it too.
+ */
+
+/** A point in page pixels, as the graph library's graph2ScreenCoords returns it. */
+export type ScreenPoint = { x: number; y: number };
+
+export interface SmokeTestHooks {
+  /** Where a star is on screen, or null when no star has that id. */
+  starOnScreen(id: string): ScreenPoint | null;
+  /** Where a planet of the open solar system is on screen, or null when there is no such planet. */
+  planetOnScreen(index: number): ScreenPoint | null;
+  /** Where the middle of a connection (by its index in the graph data) is on screen. */
+  connectionMidpointOnScreen(index: number): ScreenPoint;
+  /** Each star's position in the 3D layout, by star id. */
+  starPositions(): Record<string, [number, number, number]>;
+}
+
+export function installSmokeTestHooks(hooks: SmokeTestHooks): void {
+  Object.assign(globalThis, hooks);
+}

@@ -4,6 +4,7 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
+import type { SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 
 const smallGalaxy: Galaxy = {
   project: "smoke-test",
@@ -96,7 +97,7 @@ describe("galaxy view (smoke)", () => {
 
     // The neighbour galaxy sits further out than any of the codebase's own stars.
     const positions = await page.evaluate(() =>
-      (globalThis as unknown as { starPositions: () => Record<string, [number, number, number]> }).starPositions(),
+      (globalThis as unknown as SmokeTestHooks).starPositions(),
     );
     const ownStars = Object.entries(positions).filter(([id]) => !id.startsWith("pkg:"));
     const centre = [0, 1, 2].map((axis) => ownStars.reduce((sum, [, p]) => sum + p[axis]!, 0) / ownStars.length);
@@ -105,7 +106,7 @@ describe("galaxy view (smoke)", () => {
     expect(distance(positions["pkg:react"]!)).toBeGreaterThan(furthestOwnStar);
 
     const midpoint = await page.evaluate(() =>
-      (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),
+      (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(1),
     );
     await page.mouse.move(midpoint.x - 5, midpoint.y - 5);
     await page.mouse.move(midpoint.x, midpoint.y, { steps: 5 });
@@ -124,9 +125,8 @@ describe("galaxy view (smoke)", () => {
     await page.goto(server.url);
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
 
-    type Point = { x: number; y: number } | null;
     const starOnScreen = (id: string) =>
-      page.evaluate((id) => (globalThis as unknown as { starOnScreen: (id: string) => Point }).starOnScreen(id), id);
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id), id);
     const clickStar = async (id: string) => {
       const name = id.split("/").pop()!;
       // The camera may still be moving, and the library finds what is under the pointer on pointer moves,
@@ -184,7 +184,7 @@ describe("galaxy view (smoke)", () => {
 
     // The selected star's connections light up: the gold line to math.ts is near full brightness, not faint.
     const usesMidpoint = await page.evaluate(() =>
-      (globalThis as unknown as { connectionMidpointOnScreen: (i: number) => { x: number; y: number } }).connectionMidpointOnScreen(1),
+      (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(1),
     );
     const clip = { x: usesMidpoint.x - 4, y: usesMidpoint.y - 4, width: 9, height: 9 };
     // The pixel read runs in the browser. This project typechecks without the DOM lib, so the few browser canvas
@@ -213,7 +213,7 @@ describe("galaxy view (smoke)", () => {
     expect(brightestRed).toBeGreaterThan(200);
 
     // Hovering a planet highlights its row.
-    const planet = await page.evaluate(() => (globalThis as unknown as { planetOnScreen: (i: number) => Point }).planetOnScreen(0));
+    const planet = await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).planetOnScreen(0));
     await page.mouse.move(planet!.x, planet!.y);
     await expect.poll(() => page.locator("#side-panel .chip.hl").getAttribute("data-planet"), slow).toBe("0");
     await expect.poll(() => page.textContent("#planet-tip"), slow).toContain("<b>Element</b>");
