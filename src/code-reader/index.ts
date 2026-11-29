@@ -10,8 +10,11 @@ import { planetsOf } from "./planets.js";
 import { starKindRule } from "./star-kind.js";
 
 /** File types that become stars. */
-const CODE_FILES = "**/*.{ts,tsx,js,jsx,mjs,cjs}";
-const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
+const CODE_FILES = "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}";
+const CODE_FILE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+/** Declaration files for .mts/.cts modules, which never become stars. (A `.d.ts` file does.) */
+const MODULE_DECLARATION_FILES = "**/*.d.{mts,cts}";
+const MODULE_DECLARATION_FILE = /\.d\.(mts|cts)$/;
 
 /** Imports of these files become a star's "Also uses", never stars or connections. */
 const ALSO_USES_FILE = /\.(css|scss|sass|less|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|json)$/i;
@@ -67,7 +70,7 @@ export async function readGalaxy(folder: string, options: ReadOptions = {}): Pro
   if (galaxy.stars.length === 0) {
     return {
       kind: "no-code",
-      message: `No TypeScript or JavaScript files (.ts, .tsx, .js, .jsx, .mjs, .cjs) were found in ${root}, so there is no galaxy to show.`,
+      message: `No TypeScript or JavaScript files (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs) were found in ${root}, so there is no galaxy to show.`,
     };
   }
   return { kind: "galaxy", galaxy };
@@ -84,6 +87,7 @@ async function readCodebase(
     : new Project({ compilerOptions: DEFAULT_COMPILER_OPTIONS, skipAddingFilesFromTsConfig: true });
   project.addSourceFilesAtPaths([
     `${toPosix(root)}/${CODE_FILES}`,
+    `!${toPosix(root)}/${MODULE_DECLARATION_FILES}`,
     ...ALWAYS_HIDDEN.map((name) => `!${toPosix(root)}/**/${name}/**`),
   ]);
 
@@ -204,7 +208,7 @@ function hasCodeOutside(root: string, subfolders: string[]): boolean {
         if (ALWAYS_HIDDEN.includes(entry.name) || subfolders.includes(id) || isHidden(`${id}/`)) return false;
         return visit(path);
       }
-      return CODE_FILE.test(entry.name) && !isHidden(id);
+      return CODE_FILE.test(entry.name) && !MODULE_DECLARATION_FILE.test(entry.name) && !isHidden(id);
     });
   return visit(root);
 }
