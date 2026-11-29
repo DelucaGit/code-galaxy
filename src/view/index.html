@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Galaxy</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#02030a; --panel:#0d1020ee; --text:#e6e9f5; --dim:#8b91ad; --line:#252a45; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; overflow:hidden; }
+  #galaxy { position:fixed; inset:0; }
+  #hud { position:fixed; top:12px; left:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; max-width:340px; }
+  #hud h1 { margin:0 0 4px; font-size:15px; word-break:break-all; }
+  #hud .sub { color:var(--dim); font-size:12px; }
+  .scene-tooltip { font:12px ui-monospace, monospace !important; background:#0d1020f0 !important; border:1px solid var(--line); border-radius:6px; padding:6px 8px !important; }
+</style>
+</head>
+<body>
+<div id="galaxy"></div>
+<div id="hud">
+  <h1 id="title">Code Galaxy</h1>
+  <div class="sub" id="stats">Loading the galaxy…</div>
+  <div class="sub">Drag to rotate · scroll to zoom · right-drag to pan</div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

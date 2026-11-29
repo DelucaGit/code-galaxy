@@ -2,6 +2,26 @@
 
 A tool for *seeing* how a codebase fits together: every file is a star, every import a connection, and clicking a star shows what is inside it.
 
-The project is in the planning phase. The spec is the issue labelled `ready-for-agent`; the planning map behind it is the closed issue labelled `wayfinder:map`.
+The spec is the issue labelled `ready-for-agent`; the planning map behind it is the closed issue labelled `wayfinder:map`.
+
+## Run it
+
+Requires Node.js 20 or later.
+
+```sh
+npm install
+npm run build
+npm link            # once: makes the `code-galaxy` command available
+cd path/to/your/project
+npx code-galaxy     # or: code-galaxy [folder]
+```
+
+Without `npm link`, run `node path/to/code-galaxy/dist/cli.js [folder]`. The command reads the code, starts a local server on `127.0.0.1` and opens the galaxy in your browser. Nothing leaves your computer: the view's libraries are bundled and served locally. Set `CODE_GALAXY_NO_OPEN=1` to skip opening the browser.
+
+## Develop
+
+- `npm test`: Vitest (code reader tests plus a headless smoke test of the view, which uses an installed Chrome or Edge)
+- `npm run typecheck`: TypeScript for the command and the view
+- `npm run build`: `tsc` for the command into `dist/`, esbuild for the view into `dist/view/`
 
 Glossary: [GLOSSARY.md](GLOSSARY.md)

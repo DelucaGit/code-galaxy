@@ -1,0 +1,68 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { chromium, type Browser } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Galaxy } from "../src/galaxy.js";
+import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
+
+const smallGalaxy: Galaxy = {
+  project: "smoke-test",
+  stars: [
+    { id: "src/main.ts", folder: "src", kind: "star", planets: [], alsoUses: [] },
+    { id: "src/components/Button.tsx", folder: "src/components", kind: "star", planets: [], alsoUses: [] },
+    { id: "src/lib/math.ts", folder: "src/lib", kind: "star", planets: [], alsoUses: [] },
+  ],
+  connections: [
+    { from: "src/main.ts", to: "src/components/Button.tsx", names: [] },
+    { from: "src/components/Button.tsx", to: "src/lib/math.ts", names: [] },
+  ],
+};
+
+/** Uses an installed Chrome or Edge, so no browser has to be downloaded. */
+async function launchInstalledBrowser(): Promise<Browser | undefined> {
+  const args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+  for (const channel of ["chrome", "msedge"]) {
+    try {
+      return await chromium.launch({ channel, headless: true, args });
+    } catch {
+      // try the next one
+    }
+  }
+  return undefined;
+}
+
+let browser: Browser | undefined;
+let server: GalaxyServer;
+
+beforeAll(async () => {
+  execFileSync(process.execPath, ["scripts/build-view.mjs"], { stdio: "inherit" });
+  server = await startGalaxyServer(smallGalaxy, join(process.cwd(), "dist", "view"));
+  browser = await launchInstalledBrowser();
+}, 60_000);
+
+afterAll(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+describe("galaxy view (smoke)", () => {
+  it("loads a small galaxy from the local server only, without console errors", async (context) => {
+    if (!browser) return context.skip("No installed Chrome or Edge found");
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    const foreignRequests: string[] = [];
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => {
+      if (!request.url().startsWith(server.url) && !request.url().startsWith("data:")) foreignRequests.push(request.url());
+    });
+
+    await page.goto(server.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    expect(await page.textContent("#stats")).toBe("3 stars · 2 connections");
+    expect(await page.locator("#galaxy canvas").count()).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+    expect(foreignRequests).toEqual([]);
+  }, 40_000);
+});

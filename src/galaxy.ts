@@ -1,0 +1,38 @@
+/**
+ * Galaxy data: the interface between the code reader and the galaxy view.
+ * The shape follows the spec (issue #8) and uses the words from GLOSSARY.md.
+ */
+
+export type StarKind = "star" | "entry-point" | "test-star" | "neighbour-galaxy";
+
+export type PlanetKind = "function" | "component" | "type" | "class" | "variable" | "enum" | "import";
+
+export type Planet = {
+  name: string;
+  kind: PlanetKind;
+  type: string;
+};
+
+export type Star = {
+  /** Path relative to the project root (always with "/"), or "pkg:<package name>" for neighbour galaxies. */
+  id: string;
+  /** Folder of the star relative to the project root ("." for the root). */
+  folder: string;
+  kind: StarKind;
+  planets: Planet[];
+  /** Imported CSS, images and JSON. */
+  alsoUses: string[];
+};
+
+export type Connection = {
+  from: string;
+  to: string;
+  /** Imported names as "name: type". */
+  names: string[];
+};
+
+export type Galaxy = {
+  project: string;
+  stars: Star[];
+  connections: Connection[];
+};
