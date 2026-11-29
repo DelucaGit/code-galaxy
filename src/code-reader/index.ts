@@ -1,9 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { Project, ts, type ExportDeclaration, type ImportDeclaration, type SourceFile } from "ts-morph";
+import { Project, ts, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star } from "../galaxy.js";
-import { dataFlowOf } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
+import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
 import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
 import { planetsOf } from "./planets.js";
 import { starKindRule } from "./star-kind.js";
@@ -93,10 +93,10 @@ async function readCodebase(
   const neighbourGalaxies = new Map<string, Star>();
   const isHiddenPackage = hiddenPackageRule(root);
   /** The star an import reaches: one of the codebase's stars, a neighbour galaxy, or nothing (hidden). */
-  const targetOf = (declaration: ImportDeclaration | ExportDeclaration): string | undefined => {
-    const target = declaration.getModuleSpecifierSourceFile();
+  const targetOf = (reference: ModuleReference): string | undefined => {
+    const { target } = reference;
     if (target && !isInstalledPackage(target)) return idOf(target);
-    const packageName = packageNameOf(declaration.getModuleSpecifierValue() ?? "");
+    const packageName = packageNameOf(reference.specifier);
     if (!packageName || isHiddenPackage(packageName)) return undefined;
     const id = `${NEIGHBOUR_GALAXY_PREFIX}${packageName}`;
     if (!neighbourGalaxies.has(id)) {
@@ -112,14 +112,14 @@ async function readCodebase(
     const from = idOf(file);
     stars[index]!.planets = planetsOf(file);
     const byTarget = new Map<string, Connection>();
-    for (const declaration of moduleDeclarations(file)) {
-      const specifier = declaration.getModuleSpecifierValue() ?? "";
+    for (const reference of moduleReferencesOf(file)) {
+      const { specifier } = reference;
       if (ALSO_USES_FILE.test(specifier)) {
         const used = specifier.startsWith(".") ? toPosix(relative(root, join(dirname(file.getFilePath()), specifier))) : specifier;
         if (!stars[index]!.alsoUses.includes(used)) stars[index]!.alsoUses.push(used);
         continue;
       }
-      const to = targetOf(declaration);
+      const to = targetOf(reference);
       if (!to || !starIds.has(to) || to === from) continue;
       let connection = byTarget.get(to);
       if (!connection) {
@@ -127,7 +127,7 @@ async function readCodebase(
         byTarget.set(to, connection);
         connections.push(connection);
       }
-      for (const name of dataFlowOf(declaration)) if (!connection.names.includes(name)) connection.names.push(name);
+      for (const name of reference.names()) if (!connection.names.includes(name)) connection.names.push(name);
     }
     await reportProgress(onProgress, index + 1, files.length);
   }
@@ -166,14 +166,6 @@ function subfoldersWithTsConfig(root: string): string[] {
   };
   visit(root, 1);
   return found.sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * `import ... from` and `export ... from` declarations.
- * A barrel file (`index.ts` that re-exports) is the target itself; the import is not followed through it.
- */
-function moduleDeclarations(file: SourceFile): Array<ImportDeclaration | ExportDeclaration> {
-  return [...file.getImportDeclarations(), ...file.getExportDeclarations()].filter((d) => d.getModuleSpecifier() !== undefined);
 }
 
 /** The package's own files are never read: an import that resolves into node_modules goes to a neighbour galaxy. */

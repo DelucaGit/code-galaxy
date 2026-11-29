@@ -1,4 +1,4 @@
-import { Node, ts, type ExportDeclaration, type ImportDeclaration, type Signature, type Type } from "ts-morph";
+import { Node, ts, type CallExpression, type ExportDeclaration, type ImportDeclaration, type Signature, type Type } from "ts-morph";
 
 /** Types longer than this are shortened on the label. */
 const MAX_TYPE_LENGTH = 80;
@@ -21,6 +21,20 @@ export function dataFlowOf(declaration: ImportDeclaration | ExportDeclaration): 
     for (const named of declaration.getNamedExports()) names.push(named.getAliasNode() ?? named.getNameNode());
   }
   return names.map(label);
+}
+
+/**
+ * The data flow across a `require("x")` or `import("x")` call: destructured names as "name: type",
+ * a whole module bound to one name as "name: module", otherwise nothing.
+ */
+export function dataFlowOfCall(call: CallExpression): string[] {
+  let parent = call.getParent();
+  if (parent && Node.isAwaitExpression(parent)) parent = parent.getParent();
+  if (!parent || !Node.isVariableDeclaration(parent)) return [];
+  const binding = parent.getNameNode();
+  if (Node.isIdentifier(binding)) return [`${binding.getText()}: module`];
+  if (!Node.isObjectBindingPattern(binding)) return [];
+  return binding.getElements().map((element) => label(element.getNameNode()));
 }
 
 function label(name: Node): string {

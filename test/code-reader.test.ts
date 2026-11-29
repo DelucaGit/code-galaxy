@@ -53,6 +53,36 @@ describe("code reader connections", () => {
       "src/main.ts -> src/lib/math.ts",
     ]);
   });
+
+  it("makes connections and neighbour galaxies of string-literal require() and import() calls", async () => {
+    const root = project({
+      "src/main.cjs": [
+        'const { add, PI } = require("./math.cjs");',
+        'const express = require("express");',
+        'const name = "./ignored.cjs";',
+        "const other = require(name);",
+        'async function later() { const { greet } = await import("./greet.mjs"); return greet; }',
+        'import("./lazy.mjs").then(() => {});',
+        "module.exports = { add, PI, express, other, later };",
+        "",
+      ].join("\n"),
+      "src/math.cjs": "function add(a, b) { return a + b; }\nmodule.exports = { add, PI: 3 };\n",
+      "src/greet.mjs": "export function greet() { return 'hi'; }\n",
+      "src/lazy.mjs": "export const lazy = 1;\n",
+      "src/ignored.cjs": "module.exports = {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.names.map((n) => n.split(": ")[0]).join(", ")}`).sort();
+    expect(connections).toEqual([
+      "src/main.cjs -> pkg:express: express",
+      "src/main.cjs -> src/greet.mjs: greet",
+      "src/main.cjs -> src/lazy.mjs: ",
+      "src/main.cjs -> src/math.cjs: add, PI",
+    ]);
+    expect(galaxy.stars.some((s) => s.id === "pkg:express" && s.kind === "neighbour-galaxy")).toBe(true);
+  });
 });
 
 describe("code reader with a tsconfig.json", () => {
