@@ -32,6 +32,12 @@ export type ReadResult =
   | { kind: "choose-subfolder"; subfolders: string[] }
   | { kind: "no-code"; message: string };
 
+/** Optional settings for the code reader. */
+export type ReadOptions = {
+  /** Called before the first file and after each file is read: `read` of `total` code files are done. */
+  onProgress?: (read: number, total: number) => void;
+};
+
 /** How deep below the folder the code reader looks for subfolders with a tsconfig.json. */
 const SUBFOLDER_SEARCH_DEPTH = 3;
 
@@ -39,7 +45,7 @@ const SUBFOLDER_SEARCH_DEPTH = 3;
  * The code reader: folder in, galaxy data out.
  * Everything about how the code is read (ts-morph today) stays behind this function.
  */
-export async function readGalaxy(folder: string): Promise<ReadResult> {
+export async function readGalaxy(folder: string, options: ReadOptions = {}): Promise<ReadResult> {
   const root = resolve(folder);
   const tsConfigFilePath = join(root, "tsconfig.json");
   const hasTsConfig = existsSync(tsConfigFilePath);
@@ -48,7 +54,7 @@ export async function readGalaxy(folder: string): Promise<ReadResult> {
     if (subfolders.length > 0) return { kind: "choose-subfolder", subfolders };
   }
 
-  const galaxy = readCodebase(root, hasTsConfig ? tsConfigFilePath : undefined);
+  const galaxy = await readCodebase(root, hasTsConfig ? tsConfigFilePath : undefined, options.onProgress);
   if (galaxy.stars.length === 0) {
     return {
       kind: "no-code",
@@ -58,7 +64,11 @@ export async function readGalaxy(folder: string): Promise<ReadResult> {
   return { kind: "galaxy", galaxy };
 }
 
-function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
+async function readCodebase(
+  root: string,
+  tsConfigFilePath: string | undefined,
+  onProgress: ReadOptions["onProgress"],
+): Promise<Galaxy> {
   const project = tsConfigFilePath
     ? // The project's own settings (path aliases like `@/`), but JS files always become stars.
       new Project({ tsConfigFilePath, compilerOptions: { allowJs: true, noEmit: true }, skipAddingFilesFromTsConfig: true })
@@ -76,7 +86,7 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   const stars: Star[] = files.map((file) => {
     const id = idOf(file);
     const slash = id.lastIndexOf("/");
-    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: planetsOf(file), alsoUses: [] };
+    return { id, folder: slash === -1 ? "." : id.slice(0, slash), kind: kindOf(id), planets: [], alsoUses: [] };
   });
 
   const starIds = new Set(stars.map((star) => star.id));
@@ -97,8 +107,10 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   };
 
   const connections: Connection[] = [];
+  await reportProgress(onProgress, 0, files.length);
   for (const [index, file] of files.entries()) {
     const from = idOf(file);
+    stars[index]!.planets = planetsOf(file);
     const byTarget = new Map<string, Connection>();
     for (const declaration of moduleDeclarations(file)) {
       const specifier = declaration.getModuleSpecifierValue() ?? "";
@@ -117,6 +129,7 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
       }
       for (const name of dataFlowOf(declaration)) if (!connection.names.includes(name)) connection.names.push(name);
     }
+    await reportProgress(onProgress, index + 1, files.length);
   }
 
   // What the codebase uses from a package becomes the neighbour galaxy's planets.
@@ -131,6 +144,13 @@ function readCodebase(root: string, tsConfigFilePath?: string): Galaxy {
   }
 
   return { project: basename(root), stars: [...stars, ...neighbourGalaxies.values()], connections };
+}
+
+/** Tells the listener how far reading has come, then lets the event loop run so a terminal can show it. */
+async function reportProgress(onProgress: ReadOptions["onProgress"], read: number, total: number): Promise<void> {
+  if (!onProgress) return;
+  onProgress(read, total);
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 /** Subfolders (relative, with "/") that have their own tsconfig.json; the search stops at the first one on each path. */

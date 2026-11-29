@@ -494,3 +494,23 @@ describe("code reader also uses", () => {
     expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/App.tsx -> src/helper.ts"]);
   });
 });
+
+describe("code reader progress", () => {
+  it("reports how many of the files it has read, ending at all of them", async () => {
+    const root = project({
+      "src/a.ts": "import { b } from './b';\nexport const a = b;\n",
+      "src/b.ts": "export const b = 1;\n",
+      "src/c.ts": "export const c = 2;\n",
+    });
+
+    const progress: Array<[number, number]> = [];
+    await readGalaxy(root, { onProgress: (read, total) => progress.push([read, total]) });
+
+    expect(progress).toEqual([
+      [0, 3],
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+});

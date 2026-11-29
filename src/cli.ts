@@ -26,7 +26,7 @@ async function main(): Promise<void> {
 /** Reads the codebase in the folder, asking the subfolder question when needed. */
 async function findGalaxy(folder: string): Promise<Galaxy | undefined> {
   console.log(`Reading the code in ${folder} …`);
-  const result = await readGalaxy(folder);
+  const result = await readGalaxy(folder, { onProgress: showProgress });
 
   switch (result.kind) {
     case "galaxy":
@@ -43,6 +43,21 @@ async function findGalaxy(folder: string): Promise<Galaxy | undefined> {
       return findGalaxy(join(folder, subfolder));
     }
   }
+}
+
+/** How often (ms) the progress line is redrawn, so printing never slows reading down. */
+const PROGRESS_INTERVAL = 100;
+let lastProgressAt = 0;
+
+/** Shows "Reading 212/480 files …" on one line that is redrawn while the code reader works. */
+function showProgress(read: number, total: number): void {
+  const done = read === total;
+  const now = Date.now();
+  if (!done && read !== 0 && now - lastProgressAt < PROGRESS_INTERVAL) return;
+  lastProgressAt = now;
+  const line = `Reading ${read}/${total} files …`;
+  if (process.stdout.isTTY) process.stdout.write(`\r${line}${done ? "\n" : ""}`);
+  else if (read === 0 || done) console.log(line);
 }
 
 async function askInTerminal<T>(use: (ask: (question: string) => Promise<string>) => Promise<T>): Promise<T> {

@@ -10,6 +10,8 @@ type StarNode = Star & { x?: number; y?: number; z?: number };
 type ConnectionLink = { source: string | StarNode; target: string | StarNode; names: string[] };
 
 const BLOOM = 0.9;
+/** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
+const LARGE_GALAXY = { stars: 600, connections: 3000 };
 const DIRECTION_COLOURS = { uses: "#ffcf7a", "used-by": "#7ab8ff" } as const;
 
 function directionColour(direction: "uses" | "used-by" | null): string | undefined {
@@ -163,8 +165,10 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
     .graphData({ nodes, links });
   pushNeighbourGalaxiesOut(graph, links);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(element.clientWidth, element.clientHeight), BLOOM, 0.4, 0.05);
-  graph.postProcessingComposer().addPass(bloom);
+  const isLarge = galaxy.stars.length > LARGE_GALAXY.stars || galaxy.connections.length > LARGE_GALAXY.connections;
+  const bloom = isLarge ? undefined : new UnrealBloomPass(new THREE.Vector2(element.clientWidth, element.clientHeight), BLOOM, 0.4, 0.05);
+  if (bloom) graph.postProcessingComposer().addPass(bloom);
+  document.body.dataset.bloom = bloom ? "on" : "off";
   graph.scene().add(starrySky());
 
   const panelElement = document.getElementById("side-panel")!;
@@ -229,7 +233,7 @@ function drawGalaxy(element: HTMLElement, galaxy: Galaxy): ForceGraph3DInstance<
       const normal = node.kind === NEIGHBOUR_GALAXY ? 0.45 : 1;
       sprite.material.opacity = star && !selection.isInvolved(node.id) ? 0.08 : normal;
     }
-    bloom.strength = star ? 0.25 : BLOOM;
+    if (bloom) bloom.strength = star ? 0.25 : BLOOM;
     fitToWindow();
     if (star) flyTo(star);
     graph
