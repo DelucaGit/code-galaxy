@@ -4,7 +4,7 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, folderColour } from "../src/view/colours.js";
+import { DIRECTION_COLOURS, FOLDER_PALETTE } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 import { STAR_KIND_STYLE } from "../src/view/star-kind-style.js";
 import { createFixtureProject } from "./fixture.js";
@@ -169,7 +169,7 @@ describe("galaxy view (smoke)", () => {
       }, colours);
     const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
     const expectedSwatches = [
-      [0, 1, 2, 3].map(folderColour),
+      [...FOLDER_PALETTE],
       [STAR_KIND_STYLE["entry-point"].colour!],
       [STAR_KIND_STYLE["test-star"].colour!],
       [STAR_KIND_STYLE["neighbour-galaxy"].colour!],

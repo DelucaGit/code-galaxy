@@ -1,4 +1,4 @@
-import { DIRECTION_COLOURS, folderColour } from "./colours.js";
+import { DIRECTION_COLOURS, FOLDER_PALETTE } from "./colours.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
@@ -17,7 +17,7 @@ const neighbourGalaxy = STAR_KIND_STYLE["neighbour-galaxy"];
 const LEGEND_ENTRIES: LegendEntry[] = [
   {
     text: "Folder colour: stars in the same folder share a colour; it only groups files",
-    colours: [0, 1, 2, 3].map(folderColour),
+    colours: [...FOLDER_PALETTE],
     shape: "dots",
   },
   { text: "Entry point: larger, warm yellow", colours: [STAR_KIND_STYLE["entry-point"].colour!], shape: "dots" },
