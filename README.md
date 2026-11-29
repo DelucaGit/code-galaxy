@@ -1,7 +1,7 @@
 # Code Galaxy
 
-Ett verktyg för att *se* hur en kodbas hänger ihop: varje fil är en stjärna, varje import en koppling, och när man klickar på en stjärna syns det som finns inuti den.
+A tool for *seeing* how a codebase fits together: every file is a star, every import a connection, and clicking a star shows what is inside it.
 
-Projektet är i planeringsfasen. Kartan och besluten finns som GitHub Issues med etiketten `wayfinder:map`.
+The project is in the planning phase. The spec is the issue labelled `ready-for-agent`; the planning map behind it is the closed issue labelled `wayfinder:map`.
 
-Ordlista: [GLOSSARY.md](GLOSSARY.md)
+Glossary: [GLOSSARY.md](GLOSSARY.md)

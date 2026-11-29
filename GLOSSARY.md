@@ -1,27 +1,27 @@
 # Glossary
 
-**Kodbas**: Ett TypeScript/JavaScript-projekt som användaren vill förstå. Inte samma sak som en databas.
+**Codebase**: A TypeScript/JavaScript project the user wants to understand. Not the same thing as a database.
 
-**Galax**: Hela den visuella bilden av en kodbas.
+**Galaxy**: The whole visual picture of a codebase.
 
-**Grannegalax**: Ett externt paket (t.ex. `react`, `next`) som kodbasen importerar från. Syns som en egen, blekare galax i utkanten. Inuti visas bara det kodbasen faktiskt använder, inte paketets egna filer.
-_Undvik_: extern stjärna, beroende-nod
+**Neighbour galaxy**: An external package (e.g. `react`, `next`) that the codebase imports from. Shown as its own, fainter galaxy at the outskirts. Inside it, only what the codebase actually uses is shown, never the package's own files.
+_Avoid_: external star, dependency node
 
-**Dold**: Något som finns i kodbasen men medvetet inte visas i galaxen, t.ex. Nodes inbyggda moduler, genererade mappar eller sådant användaren valt att ignorera.
+**Hidden**: Something that exists in the codebase but is deliberately not shown in the galaxy, e.g. Node's built-in modules, generated folders, or things the user has chosen to ignore.
 
-**Stjärna**: En fil (modul) i kodbasen. Den minsta enheten som syns i galaxen när man ser helheten.
-_Undvik_: nod, punkt
+**Star**: A file (module) in the codebase. The smallest unit visible in the galaxy when looking at the whole.
+_Avoid_: node, point
 
-**Koppling**: Att en stjärna importerar något från en annan stjärna. Ritas som ett streck mellan dem, med en etikett som visar vad som importeras och vilka typer det har.
-_Undvik_: kant, länk
+**Connection**: One star importing something from another star. Drawn as a line between them, with a label showing what is imported and its types.
+_Avoid_: edge, link
 
-**Dataflöde**: Vilken data som går över en koppling, utläst från typerna i koden. Inte samma sak som körordning.
+**Data flow**: Which data travels across a connection, read from the types in the code. Not the same thing as run order.
 
-**Körordning**: I vilken ordning saker händer medan appen kör. Ingår inte i första versionen.
+**Run order**: The order in which things happen while the app runs. Not part of the first version.
 
-**Startpunkt**: En stjärna som ramverket eller körmiljön anropar utifrån, t.ex. en Next.js-sida eller en API-route. Ingen annan stjärna har kopplingar in till den; det är där flödet börjar. Ser annorlunda ut än vanliga stjärnor.
-_Undvik_: entrypoint, rot
+**Entry point**: A star that the framework or runtime calls from the outside, e.g. a Next.js page or an API route. No other star has connections into it; it is where the flow begins. Looks different from ordinary stars.
+_Avoid_: root, start file
 
-**Teststjärna**: En stjärna som är en testfil. Syns som standard men ser annorlunda ut än appens egna stjärnor.
+**Test star**: A star that is a test file. Shown by default but looks different from the app's own stars.
 
-**Planet**: Något som finns inuti en stjärna: en funktion, komponent eller typ som filen definierar. Syns när man klickar på stjärnan.
+**Planet**: Something inside a star: a function, component or type that the file defines. Shown when the star is clicked.
