@@ -57,15 +57,15 @@ export function createSidePanel(
     if (connections.length === 0) return [el("div", "sub", "None")];
     return connections.map((connection) => {
       const item = el("div", "item");
-      const link = el("a", "nav", handlers.nameOf(connection.id));
-      link.href = "#";
-      link.title = connection.id;
-      link.dataset.id = connection.id;
-      link.addEventListener("click", (event) => {
+      const anchor = el("a", "nav", handlers.nameOf(connection.id));
+      anchor.href = "#";
+      anchor.title = connection.id;
+      anchor.dataset.id = connection.id;
+      anchor.addEventListener("click", (event) => {
         event.preventDefault();
         handlers.onNavigate(connection.id);
       });
-      item.append(link, " ", el("span", "sub", KIND_TEXT[connection.kind]));
+      item.append(anchor, " ", el("span", "sub", KIND_TEXT[connection.kind]));
       for (const name of connection.names) item.append(el("br"), el("code", undefined, name));
       return item;
     });
