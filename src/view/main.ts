@@ -124,6 +124,11 @@ function drawGalaxy(
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
   const starsById = new Map(stars.map((star) => [star.id, star]));
   const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, dataFlow: c.dataFlow }));
+  // A star grows with its number of connections, both ways (an import cycle counts twice).
+  const connectionCounts = new Map<string, number>();
+  for (const { from, to } of galaxy.connections) {
+    for (const id of [from, to]) connectionCounts.set(id, (connectionCounts.get(id) ?? 0) + 1);
+  }
 
   let zoomedToFit = false;
   let hoveredConnection: GraphConnection | null = null;
@@ -148,7 +153,7 @@ function drawGalaxy(
         blending: THREE.AdditiveBlending,
       });
       const sprite = new THREE.Sprite(material);
-      const size = (2 + Math.min(6, star.planets.length)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
+      const size = (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
       sprite.scale.set(size, size, 1);
       const group = new THREE.Group();
       group.add(sprite);
@@ -184,7 +189,7 @@ function drawGalaxy(
       graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      installSmokeTestHooks(smokeTestHooks(graph, groups, selection, codeView));
+      installSmokeTestHooks(smokeTestHooks(graph, groups, sizes, selection, codeView));
     })
     // Planets are children of the selected star's 3D object, so the library reports a click on one as a click on
     // the selected star, or on the background when the pointer is on a planet's line.
@@ -436,6 +441,7 @@ function endId(end: string | GraphStar): string {
 function smokeTestHooks(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
   groups: Map<string, THREE.Group>,
+  sizes: Map<string, number>,
   selection: StarSelection,
   codeView: CodeView,
 ): SmokeTestHooks {
@@ -471,6 +477,7 @@ function smokeTestHooks(
     },
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
+    starSize: (id) => sizes.get(id) ?? null,
   };
 }
 

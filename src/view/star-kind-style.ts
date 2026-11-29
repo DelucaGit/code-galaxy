@@ -1,7 +1,7 @@
 import type { StarKind } from "../galaxy.js";
 
 export type StarKindStyle = {
-  /** Multiplies the star's size, which otherwise grows with its number of planets. */
+  /** Multiplies the star's size, which otherwise grows with its number of connections. */
   size: number;
   /** Fixed colour, or null to take the star's folder colour. */
   colour: string | null;

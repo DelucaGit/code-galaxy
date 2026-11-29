@@ -18,10 +18,10 @@ const files = {
 const galaxy: Galaxy = {
   codebase: "fixture",
   stars: [
-    { id: "src/main.ts", folder: "src", kind: "entry-point", planets: [], alsoUses: [] },
-    { id: "src/math.ts", folder: "src", kind: "star", planets: [], alsoUses: [] },
-    { id: "src/math.test.ts", folder: "src", kind: "test-star", planets: [], alsoUses: [] },
-    { id: "pkg:react", folder: "pkg:react", kind: "neighbour-galaxy", planets: [], alsoUses: [] },
+    { id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] },
+    { id: "src/math.ts", folder: "src", kind: "star", alsoUses: [] },
+    { id: "src/math.test.ts", folder: "src", kind: "test-star", alsoUses: [] },
+    { id: "pkg:react", folder: "pkg:react", kind: "neighbour-galaxy", alsoUses: [] },
   ],
   connections: [{ from: "src/main.ts", to: "src/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [], usedExportLines: [] }],
 };
@@ -98,7 +98,7 @@ describe("GET /source", () => {
     const badIds = [`../${outside.root.split(/[\\/]/).pop()}/outside.txt`, join(outside.root, "outside.txt")];
     const badGalaxy: Galaxy = {
       ...galaxy,
-      stars: badIds.map((id) => ({ id, folder: ".", kind: "star" as const, planets: [], alsoUses: [] })),
+      stars: badIds.map((id) => ({ id, folder: ".", kind: "star" as const, alsoUses: [] })),
     };
     const badServer = await startGalaxyServer(badGalaxy, viewDir, { codebaseRoot: project.root });
     try {

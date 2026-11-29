@@ -8,21 +8,12 @@ export const NEIGHBOUR_GALAXY_PREFIX = "pkg:";
 
 export type StarKind = "star" | "entry-point" | "test-star" | "neighbour-galaxy";
 
-export type PlanetKind = "function" | "component" | "type" | "class" | "variable" | "enum" | "import";
-
-export type Planet = {
-  name: string;
-  kind: PlanetKind;
-  type: string;
-};
-
 export type Star = {
   /** Path relative to the codebase root (always with "/"), or "pkg:<package name>" for neighbour galaxies. */
   id: string;
   /** Folder of the star relative to the codebase root ("." for the root). A neighbour galaxy has no folder and uses its id. */
   folder: string;
   kind: StarKind;
-  planets: Planet[];
   /** Imported CSS, images and JSON. */
   alsoUses: string[];
 };

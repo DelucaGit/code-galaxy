@@ -50,7 +50,7 @@ function label(name: Node): ImportedName {
 }
 
 /** The (shortened) type shown for a name: a signature for functions, "type" for interfaces and type aliases. */
-export function typeLabelOf(name: Node): string {
+function typeLabelOf(name: Node): string {
   return shorten(typeOf(name));
 }
 
@@ -88,6 +88,6 @@ function typeText(type: Type): string {
   return type.getText(undefined, TYPE_FORMAT);
 }
 
-export function shorten(type: string): string {
+function shorten(type: string): string {
   return type.length <= MAX_TYPE_LENGTH ? type : `${type.slice(0, MAX_TYPE_LENGTH - 1)}…`;
 }

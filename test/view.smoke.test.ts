@@ -10,26 +10,16 @@ import { createFixtureProject } from "./fixture.js";
 const smallGalaxy: Galaxy = {
   codebase: "smoke-test",
   stars: [
-    { id: "src/main.ts", folder: "src", kind: "entry-point", planets: [], alsoUses: [] },
+    { id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] },
     {
       id: "src/components/Button.tsx",
       folder: "src/components",
       kind: "star",
-      planets: [
-        { name: "Button", kind: "component", type: "() => <b>Element</b>" },
-        { name: "ButtonProps", kind: "type", type: "{ label: string }" },
-      ],
       alsoUses: ["src/components/<i>button</i>.css"],
     },
-    { id: "src/lib/math.ts", folder: "src/lib", kind: "star", planets: [], alsoUses: [] },
-    { id: "src/lib/math.test.ts", folder: "src/lib", kind: "test-star", planets: [], alsoUses: [] },
-    {
-      id: "pkg:react",
-      folder: "pkg:react",
-      kind: "neighbour-galaxy",
-      planets: [{ name: "useState", kind: "import", type: "any" }],
-      alsoUses: [],
-    },
+    { id: "src/lib/math.ts", folder: "src/lib", kind: "star", alsoUses: [] },
+    { id: "src/lib/math.test.ts", folder: "src/lib", kind: "test-star", alsoUses: [] },
+    { id: "pkg:react", folder: "pkg:react", kind: "neighbour-galaxy", alsoUses: [] },
   ],
   connections: [
     { from: "src/main.ts", to: "src/components/Button.tsx", dataFlow: [], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
@@ -149,6 +139,10 @@ describe("galaxy view (smoke)", () => {
     const distance = (p: [number, number, number]) => Math.hypot(...p.map((value, axis) => value - centre[axis]!));
     const furthestOwnStar = Math.max(...ownStars.map(([, p]) => distance(p)));
     expect(distance(positions["pkg:react"]!)).toBeGreaterThan(furthestOwnStar);
+
+    // A star grows with its number of connections: Button.tsx has 4, math.ts 3 (both are plain stars).
+    const starSize = (id: string) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starSize(id), id);
+    expect(await starSize("src/components/Button.tsx")).toBeGreaterThan((await starSize("src/lib/math.ts"))!);
 
     const midpoint = await page.evaluate(() =>
       (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(1),

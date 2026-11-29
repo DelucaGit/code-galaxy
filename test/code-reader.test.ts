@@ -517,13 +517,21 @@ describe("code reader data flow", () => {
 });
 
 describe("code reader neighbour galaxies", () => {
+  /** Each neighbour galaxy with what the codebase uses from it: the names on the connections' data flow. */
   const neighbourGalaxies = (galaxy: Galaxy) =>
     galaxy.stars
       .filter((star) => star.kind === "neighbour-galaxy")
-      .map((star) => ({ id: star.id, planets: star.planets.map((p) => `${p.kind} ${p.name}`).sort() }))
+      .map((star) => ({
+        id: star.id,
+        uses: [
+          ...new Set(
+            galaxy.connections.filter((c) => c.to === star.id).flatMap((c) => c.dataFlow.map((n) => n.split(": ")[0]!)),
+          ),
+        ].sort(),
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
 
-  it("makes one neighbour galaxy per imported package, with the used names as planets", async () => {
+  it("makes one neighbour galaxy per imported package, with the used names on its connections' data flow", async () => {
     const root = project({
       "src/App.tsx": 'import React, { useState } from "react";\nimport { createClient } from "@supabase/supabase-js";\nexport const x = [React, useState, createClient];\n',
       "src/Counter.tsx": 'import { useEffect, useState } from "react";\nimport { thing } from "@supabase/supabase-js/dist/module";\nexport const y = [useEffect, useState, thing];\n',
@@ -532,8 +540,8 @@ describe("code reader neighbour galaxies", () => {
     const galaxy = await readGalaxyData(root);
 
     expect(neighbourGalaxies(galaxy)).toEqual([
-      { id: "pkg:@supabase/supabase-js", planets: ["import createClient", "import thing"] },
-      { id: "pkg:react", planets: ["import React", "import useEffect", "import useState"] },
+      { id: "pkg:@supabase/supabase-js", uses: ["createClient", "thing"] },
+      { id: "pkg:react", uses: ["React", "useEffect", "useState"] },
     ]);
     const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort();
     expect(connections).toEqual([
@@ -552,7 +560,7 @@ describe("code reader neighbour galaxies", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:chalk", planets: ["import chalk"] }]);
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:chalk", uses: ["chalk"] }]);
     expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:chalk"]);
   });
 
@@ -565,7 +573,7 @@ describe("code reader neighbour galaxies", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", planets: ["import z"] }]);
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", uses: ["z"] }]);
     expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:zod"]);
   });
 
@@ -754,60 +762,17 @@ describe("code reader used export lines", () => {
   });
 });
 
-describe("code reader planets", () => {
-  const planetsOf = (galaxy: Galaxy, id: string) =>
-    galaxy.stars.find((star) => star.id === id)!.planets.map((p) => `${p.kind} ${p.name}`).sort();
-
-  it("gives each exported declaration of a star a planet of the right kind", async () => {
+describe("code reader stars", () => {
+  it("gives stars and neighbour galaxies no planets: planets are connected files, worked out by the view", async () => {
     const root = project({
-      "src/things.tsx": [
-        "export function login(email: string) { return email; }",
-        "export function Header() { return null; }",
-        "export const add = (a: number, b: number) => a + b;",
-        "export const Footer = () => null;",
-        "export const limit = 3;",
-        "export interface User { name: string }",
-        "export type Id = string;",
-        "export class Store {}",
-        "export enum Color { Red }",
-        "function hidden() {}",
-        "",
-      ].join("\n"),
+      "src/things.tsx": 'import { useState } from "react";\nexport function Header() { return useState; }\nexport type Id = string;\n',
+      "src/main.ts": 'import { Header } from "./things";\nconsole.log(Header);\n',
     });
 
     const galaxy = await readGalaxyData(root);
 
-    expect(planetsOf(galaxy, "src/things.tsx")).toEqual([
-      "class Store",
-      "component Footer",
-      "component Header",
-      "enum Color",
-      "function add",
-      "function login",
-      "type Id",
-      "type User",
-      "variable limit",
-    ]);
-  });
-
-  it("gives each planet its type, functions as signatures", async () => {
-    const root = project({
-      "src/auth.ts": [
-        "export interface User { name: string; age?: number }",
-        "export function login(email: string, remember?: boolean): Promise<User> { return null!; }",
-        "export const retries = 3;",
-        "",
-      ].join("\n"),
-    });
-
-    const galaxy = await readGalaxyData(root);
-
-    const planets = galaxy.stars.find((star) => star.id === "src/auth.ts")!.planets;
-    expect(Object.fromEntries(planets.map((p) => [p.name, p.type]))).toEqual({
-      User: "{ name: string; age?: number }",
-      login: "(email: string, remember?: boolean) => Promise<User>",
-      retries: "number",
-    });
+    expect(galaxy.stars.map((star) => star.id).sort()).toEqual(["pkg:react", "src/main.ts", "src/things.tsx"]);
+    for (const star of galaxy.stars) expect(star).not.toHaveProperty("planets");
   });
 });
 

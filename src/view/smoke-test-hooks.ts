@@ -38,6 +38,8 @@ export interface SmokeTestHooks {
   highlightedCodeLines(): number[];
   /** Each star's position in the 3D layout, by star id. */
   starPositions(): Record<string, [number, number, number]>;
+  /** A star's drawn size in the 3D layout, or null when no star has that id. */
+  starSize(id: string): number | null;
 }
 
 export function installSmokeTestHooks(hooks: SmokeTestHooks): void {
