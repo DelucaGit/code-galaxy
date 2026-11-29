@@ -5,17 +5,25 @@ const MAX_TYPE_LENGTH = 80;
 
 const TYPE_FORMAT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
 
+/** One name that flows across an import, with the (shortened) type shown for it. */
+export type ImportedName = { name: string; type: string };
+
+/** How an imported name is written in the galaxy data: "name: type". */
+export function formatImportedName({ name, type }: ImportedName): string {
+  return `${name}: ${type}`;
+}
+
 /**
- * The data flow across one import or re-export: each name it brings in, as "name: type".
+ * The data flow across one import or re-export: each name it brings in, with its type.
  * Functions are written as signatures, interfaces and type aliases as "type".
  */
-export function dataFlowOf(declaration: ImportDeclaration | ExportDeclaration): string[] {
+export function dataFlowOf(declaration: ImportDeclaration | ExportDeclaration): ImportedName[] {
   const names: Node[] = [];
   if (Node.isImportDeclaration(declaration)) {
     const defaultImport = declaration.getDefaultImport();
     if (defaultImport) names.push(defaultImport);
     const namespaceImport = declaration.getNamespaceImport();
-    if (namespaceImport) return [...names.map(label), `${namespaceImport.getText()}: module`];
+    if (namespaceImport) return [...names.map(label), { name: namespaceImport.getText(), type: "module" }];
     for (const named of declaration.getNamedImports()) names.push(named.getAliasNode() ?? named.getNameNode());
   } else {
     for (const named of declaration.getNamedExports()) names.push(named.getAliasNode() ?? named.getNameNode());
@@ -24,21 +32,21 @@ export function dataFlowOf(declaration: ImportDeclaration | ExportDeclaration): 
 }
 
 /**
- * The data flow across a `require("x")` or `import("x")` call: destructured names as "name: type",
- * a whole module bound to one name as "name: module", otherwise nothing.
+ * The data flow across a `require("x")` or `import("x")` call: destructured names with their types,
+ * a whole module bound to one name with the type "module", otherwise nothing.
  */
-export function dataFlowOfCall(call: CallExpression): string[] {
+export function dataFlowOfCall(call: CallExpression): ImportedName[] {
   let parent = call.getParent();
   if (parent && Node.isAwaitExpression(parent)) parent = parent.getParent();
   if (!parent || !Node.isVariableDeclaration(parent)) return [];
   const binding = parent.getNameNode();
-  if (Node.isIdentifier(binding)) return [`${binding.getText()}: module`];
+  if (Node.isIdentifier(binding)) return [{ name: binding.getText(), type: "module" }];
   if (!Node.isObjectBindingPattern(binding)) return [];
   return binding.getElements().map((element) => label(element.getNameNode()));
 }
 
-function label(name: Node): string {
-  return `${name.getText()}: ${typeLabelOf(name)}`;
+function label(name: Node): ImportedName {
+  return { name: name.getText(), type: typeLabelOf(name) };
 }
 
 /** The (shortened) type shown for a name: a signature for functions, "type" for interfaces and type aliases. */

@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
 import type { Connection, Galaxy, Star, StarKind } from "../galaxy.js";
+import { formatImportedName, type ImportedName } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
 import { hiddenPackageRule, NEIGHBOUR_GALAXY_PREFIX, packageNameOf } from "./neighbour-galaxies.js";
@@ -116,12 +117,13 @@ async function readCodebase(
     return id;
   };
 
-  const connections: Connection[] = [];
+  /** Each connection with the names that flow across it, kept as `{ name, type }` until the galaxy data is made. */
+  const connections: { connection: Connection; names: ImportedName[] }[] = [];
   await reportProgress(onProgress, 0, files.length);
   for (const [index, file] of files.entries()) {
     const from = idOf(file);
     stars[index]!.planets = planetsOf(file);
-    const byTarget = new Map<string, Connection>();
+    const byTarget = new Map<string, (typeof connections)[number]>();
     for (const reference of moduleReferencesOf(file)) {
       const { specifier } = reference;
       if (ALSO_USES_FILE.test(specifier)) {
@@ -131,29 +133,37 @@ async function readCodebase(
       }
       const to = targetOf(reference);
       if (!to || !starIds.has(to) || to === from) continue;
-      let connection = byTarget.get(to);
-      if (!connection) {
-        connection = { from, to, names: [] };
-        byTarget.set(to, connection);
-        connections.push(connection);
+      let entry = byTarget.get(to);
+      if (!entry) {
+        entry = { connection: { from, to, names: [] }, names: [] };
+        byTarget.set(to, entry);
+        connections.push(entry);
       }
-      for (const name of reference.names()) if (!connection.names.includes(name)) connection.names.push(name);
+      for (const imported of reference.names()) {
+        const text = formatImportedName(imported);
+        if (entry.connection.names.includes(text)) continue;
+        entry.connection.names.push(text);
+        entry.names.push(imported);
+      }
     }
     await reportProgress(onProgress, index + 1, files.length);
   }
 
   // What the codebase uses from a package becomes the neighbour galaxy's planets.
-  for (const connection of connections) {
+  for (const { connection, names } of connections) {
     const galaxy = neighbourGalaxies.get(connection.to);
     if (!galaxy) continue;
-    for (const name of connection.names) {
-      const [planetName, ...type] = name.split(": ");
-      if (galaxy.planets.some((planet) => planet.name === planetName)) continue;
-      galaxy.planets.push({ name: planetName!, kind: "import", type: type.join(": ") });
+    for (const { name, type } of names) {
+      if (galaxy.planets.some((planet) => planet.name === name)) continue;
+      galaxy.planets.push({ name, kind: "import", type });
     }
   }
 
-  return { project: basename(root), stars: [...stars, ...neighbourGalaxies.values()], connections };
+  return {
+    project: basename(root),
+    stars: [...stars, ...neighbourGalaxies.values()],
+    connections: connections.map(({ connection }) => connection),
+  };
 }
 
 /** Tells the listener how far reading has come, then lets the event loop run so a terminal can show it. */

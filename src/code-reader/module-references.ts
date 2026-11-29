@@ -1,12 +1,12 @@
 import { Node, SyntaxKind, type CallExpression, type SourceFile } from "ts-morph";
-import { dataFlowOf, dataFlowOfCall } from "./data-flow.js";
+import { dataFlowOf, dataFlowOfCall, type ImportedName } from "./data-flow.js";
 
 /** One place where a file reaches another module: its specifier, the file it resolves to, and the names it brings in. */
 export type ModuleReference = {
   specifier: string;
   /** The file the specifier resolves to, if any. */
   target: SourceFile | undefined;
-  names: () => string[];
+  names: () => ImportedName[];
 };
 
 /**
