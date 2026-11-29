@@ -24,4 +24,8 @@ _Avoid_: root, start file
 
 **Test star**: A star that is a test file. Shown by default but looks different from the app's own stars.
 
-**Planet**: Something inside a star: a function, component or type that the file defines. Shown when the star is clicked.
+**Solar system**: The selected star together with its planets orbiting it. Shown when a star is clicked.
+
+**Planet**: A star shown orbiting the selected star because it is directly connected to it: a file the selected star uses (gold) or a file that uses it (blue). Only the codebase's own files, never neighbour galaxies.
+
+**Code view**: The selected star's source code, shown read-only beside the galaxy. It is where you see what is inside a file.
