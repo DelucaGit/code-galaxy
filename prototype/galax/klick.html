@@ -1,0 +1,292 @@
+<!doctype html>
+<!--
+  PROTOTYP, slängbar. Svarar på ticketen "Vad visas när man klickar på en stjärna?".
+  Tre varianter av klickvyn i 3D-galaxen, växla med ?variant=A|B|C (eller ← →).
+  A: Sidopanel med listor. B: Solsystem (planeter kretsar runt stjärnan i 3D). C: Flödesremsa (används av → stjärnan → använder).
+-->
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Klickvy-prototyp</title>
+<style>
+  :root { --bg:#02030a; --panel:#0d1020ee; --text:#e6e9f5; --dim:#8b91ad; --line:#252a45; --out:#ffcf7a; --in:#7ab8ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; overflow:hidden; }
+  #graph { position:fixed; inset:0; }
+  #hud { position:fixed; top:12px; left:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; max-width:340px; z-index:3; }
+  #hud h1 { margin:0 0 4px; font-size:15px; }
+  .sub { color:var(--dim); font-size:12px; }
+  code { font:12px ui-monospace, monospace; color:#b9c3ff; word-break:break-word; }
+  .k { color:var(--out); font-size:11px; margin-left:4px; }
+  a.nav { color:#9fb4ff; cursor:pointer; text-decoration:none; }
+  a.nav:hover { text-decoration:underline; }
+  .legend { margin-top:6px; font-size:12px; color:var(--dim); }
+  .legend b.o { color:var(--out); } .legend b.i { color:var(--in); }
+
+  /* A: sidopanel */
+  #panelA { position:fixed; top:12px; right:12px; bottom:76px; width:390px; max-width:calc(100vw - 24px); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; display:none; z-index:3; }
+  #panelA h2 { margin:0; font-size:15px; word-break:break-all; }
+  #panelA h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 4px; }
+  #panelA ul { margin:0; padding-left:16px; } #panelA li { margin:3px 0; }
+  .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#1c2140; color:var(--dim); margin:4px 0 8px; }
+  .x { position:absolute; top:8px; right:10px; background:none; border:0; color:var(--dim); font-size:18px; cursor:pointer; }
+
+  /* B: solsystem-kort */
+  #cardB { position:fixed; left:12px; bottom:76px; width:360px; max-width:calc(100vw - 24px); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; display:none; z-index:3; }
+  #cardB h2 { margin:0 0 2px; font-size:15px; word-break:break-all; }
+  #planetTip { position:fixed; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; display:none; z-index:4; max-width:420px; }
+
+  /* C: flödesremsa */
+  #stripC { position:fixed; left:0; right:0; bottom:0; height:44vh; background:#070915f2; border-top:1px solid var(--line); display:none; z-index:3; padding:12px 16px 64px; }
+  #stripC .cols { display:grid; grid-template-columns: 1fr 1.1fr 1fr; gap:14px; height:100%; }
+  #stripC .col { overflow:auto; min-width:0; }
+  #stripC .col h3 { position:sticky; top:0; background:#070915; margin:0 0 6px; padding:2px 0; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+  .item { border:1px solid var(--line); border-radius:8px; padding:6px 8px; margin-bottom:6px; background:#0d1020; }
+  #stripC .in .item { border-left:3px solid var(--in); } #stripC .out .item { border-left:3px solid var(--out); }
+  #stripC .center { border:1px solid #3a4170; border-radius:10px; padding:10px; background:#10142a; overflow:auto; }
+  #stripC .center h2 { margin:0; font-size:15px; word-break:break-all; }
+  .chip { display:block; margin:5px 0; border-radius:4px; }
+  .chip.hl { background:#26305e; }
+  @media (max-width:700px) { #stripC .cols { grid-template-columns:1fr; } #stripC { height:60vh; } }
+
+  #switcher { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; background:#fff; color:#111; border-radius:99px; padding:6px 10px; box-shadow:0 6px 24px #0008; font-weight:600; z-index:10; white-space:nowrap; }
+  #switcher button { border:0; background:#eee; border-radius:99px; width:30px; height:30px; cursor:pointer; font-size:15px; }
+  #switcher .lbl { min-width:210px; text-align:center; font-size:13px; }
+  .scene-tooltip { font:12px ui-monospace, monospace !important; background:#0d1020f0 !important; border:1px solid var(--line); border-radius:6px; padding:6px 8px !important; max-width:460px; white-space:pre-wrap; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://esm.sh/three@0.187.0",
+  "three/webgpu": "https://esm.sh/three@0.187.0/webgpu",
+  "three/tsl": "https://esm.sh/three@0.187.0/tsl",
+  "three/addons/": "https://esm.sh/three@0.187.0/examples/jsm/",
+  "three/examples/jsm/": "https://esm.sh/three@0.187.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="graph"></div>
+<div id="hud">
+  <h1 id="title"></h1>
+  <div class="sub" id="stats"></div>
+  <div class="sub">Dra för att rotera, scrolla för att zooma, klicka på en stjärna. Esc stänger.</div>
+  <div class="legend">Streck: <b class="o">guld = använder</b> · <b class="i">blått = används av</b></div>
+</div>
+<div id="panelA"><button class="x" data-close>×</button><div id="panelABody"></div></div>
+<div id="cardB"><button class="x" data-close>×</button><div id="cardBBody"></div></div>
+<div id="planetTip"></div>
+<div id="stripC"><button class="x" data-close>×</button><div class="cols" id="stripCBody"></div></div>
+<div id="switcher"><button id="prev">←</button><span class="lbl" id="vlabel"></span><button id="next">→</button></div>
+<script src="data.js"></script>
+<script type="module">
+import * as THREE from "three";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import ForceGraph3D from "https://esm.sh/3d-force-graph@1.80.3?external=three";
+
+const VARIANTS = { D: "Solsystem + sidopanel", A: "Sidopanel", B: "Solsystem", C: "Flödesremsa" };
+const params = new URLSearchParams(location.search);
+const variant = VARIANTS[params.get("variant")] ? params.get("variant") : "D";
+const RAW = window.GALAX_DATA;
+
+// ---------- utseende ----------
+const folders = [...new Set(RAW.nodes.filter(n => n.kind !== "package").map(n => n.folder))].sort();
+const hue = f => (folders.indexOf(f) * 137.5) % 360;
+const colorOf = n => n.kind === "package" ? "#7a5cff" : n.kind === "start" ? "#ffd27a" : n.kind === "test" ? "#5f7088" : `hsl(${hue(n.folder)}, 75%, 70%)`;
+const sizeOf = n => n.kind === "start" ? 9 : n.kind === "package" ? 6 + Math.min(10, n.planets.length) : n.kind === "test" ? 1.2 : 2 + Math.min(6, n.planets.length);
+const shortName = id => id.startsWith("pkg:") ? id.slice(4) : id.split("/").pop();
+const kindTxt = k => ({ star: "Stjärna", start: "Startpunkt", test: "Teststjärna", package: "Grannegalax (paket)" })[k];
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const planetColor = k => ({ funktion: "#7ee0a8", komponent: "#ff9ad5", typ: "#9ab0ff", klass: "#ffb36b", variabel: "#d0d4e8", enum: "#ffe17a", import: "#b49cff" })[k] ?? "#cccccc";
+
+const data = { nodes: RAW.nodes.map(n => ({ ...n })), links: RAW.links.map(l => ({ ...l })) };
+document.getElementById("title").textContent = RAW.project;
+document.getElementById("stats").textContent = `${data.nodes.length} stjärnor och grannegalaxer · ${data.links.length} kopplingar`;
+
+// ---------- val ----------
+let selected = null, outIds = new Set(), inIds = new Set();
+const dimmed = n => selected && n.id !== selected.id && !outIds.has(n.id) && !inIds.has(n.id);
+const linkDir = l => !selected ? null : l.source.id === selected.id ? "out" : l.target.id === selected.id ? "in" : null;
+const linksOf = n => ({ out: data.links.filter(l => l.source.id === n.id), inn: data.links.filter(l => l.target.id === n.id) });
+
+// ---------- textskylt i 3D ----------
+function textSprite(text, color = "#e6e9f5", px = 28) {
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  g.font = `600 ${px}px system-ui`; const w = Math.ceil(g.measureText(text).width) + 16;
+  cv.width = w; cv.height = px + 14; g.font = `600 ${px}px system-ui`;
+  g.fillStyle = "rgba(5,7,18,0.75)"; g.fillRect(0, 0, w, cv.height);
+  g.fillStyle = color; g.textBaseline = "middle"; g.fillText(text, 8, cv.height / 2);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, depthTest: false }));
+  const h = 4; sp.scale.set(h * w / cv.height, h, 1); sp.renderOrder = 10; return sp;
+}
+
+// ---------- galaxen ----------
+const s = 64, cv = document.createElement("canvas"); cv.width = cv.height = s;
+{ const g = cv.getContext("2d"), gr = g.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.2, "rgba(255,255,255,0.8)"); gr.addColorStop(0.5, "rgba(255,255,255,0.15)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, s, s); }
+const tex = new THREE.CanvasTexture(cv);
+
+const graph = new ForceGraph3D(document.getElementById("graph"), { controlType: "orbit" })
+  .backgroundColor("#02030a")
+  .nodeLabel(n => `${shortName(n.id)}  ·  ${kindTxt(n.kind)}`)
+  .nodeThreeObject(n => {
+    const grp = new THREE.Group();
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: colorOf(n), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const sz = sizeOf(n) * (n.kind === "package" ? 2.4 : 1.3); sp.scale.set(sz, sz, 1);
+    grp.add(sp); n.__sprite = sp; n.__group = grp; return grp;
+  })
+  .linkColor(l => ({ out: "#ffcf7a", in: "#7ab8ff" })[linkDir(l)] ?? "#6c78b8")
+  .linkOpacity(0.2)
+  .linkWidth(l => linkDir(l) ? 1.2 : 0)
+  .linkLabel(l => `${shortName(l.source.id)} → ${shortName(l.target.id)}\n${l.names.join("\n")}`)
+  .linkDirectionalParticles(l => linkDir(l) ? 3 : 0)
+  .linkDirectionalParticleColor(l => ({ out: "#ffcf7a", in: "#7ab8ff" })[linkDir(l)])
+  .linkDirectionalParticleWidth(1.6)
+  .linkDirectionalParticleSpeed(0.006)
+  .onNodeClick(n => select(n))
+  .onBackgroundClick(() => select(null));
+graph.d3Force("charge").strength(n => n.kind === "package" ? -400 : -40);
+graph.d3Force("link").distance(l => l.target.kind === "package" ? 260 : 40).strength(l => l.target.kind === "package" ? 0.02 : 0.25);
+const bloom = new UnrealBloomPass(); bloom.strength = 0.9; bloom.radius = 0.4; bloom.threshold = 0.05;
+graph.postProcessingComposer().addPass(bloom);
+{ const pts = new Float32Array(9000); for (let i = 0; i < pts.length; i++) pts[i] = (Math.random() - 0.5) * 6000;
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+  graph.scene().add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x8890b0, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.6 }))); }
+graph.graphData(data);
+setTimeout(() => graph.zoomToFit(800, 40), 2500);
+
+function flyTo(n, dist = 120) {
+  const r = 1 + dist / Math.hypot(n.x || 1, n.y || 1, n.z || 1);
+  graph.cameraPosition({ x: n.x * r, y: n.y * r, z: n.z * r }, n, 1100);
+}
+
+// ---------- B: solsystem ----------
+let orbit = null; // { group, planets: [mesh], node }
+const neighbourLabels = [];
+function clearSolar() {
+  if (orbit) { orbit.node.__group.remove(orbit.group); orbit = null; }
+  neighbourLabels.forEach(({ n, sp }) => n.__group.remove(sp)); neighbourLabels.length = 0;
+  document.getElementById("planetTip").style.display = "none";
+}
+function buildSolar(n) {
+  clearSolar();
+  const group = new THREE.Group(); const planets = [];
+  const R0 = sizeOf(n) * 0.9 + 9;
+  n.planets.forEach((p, i) => {
+    const ring = R0 + (i % 3) * 7;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 16), new THREE.MeshBasicMaterial({ color: planetColor(p.kind) }));
+    m.userData = { p, ring, angle: (i / Math.max(1, n.planets.length)) * Math.PI * 2, tilt: (i % 3) * 0.5, speed: 0.25 / (1 + (i % 3)) };
+    const lbl = textSprite(p.name, planetColor(p.kind), 26); lbl.scale.multiplyScalar(0.6); lbl.position.set(0, 3, 0); m.add(lbl);
+    // banans ring
+    const curve = new THREE.EllipseCurve(0, 0, ring, ring);
+    const pts = curve.getPoints(64).map(v => new THREE.Vector3(v.x, 0, v.y));
+    const orb = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x3a4170, transparent: true, opacity: 0.5 }));
+    orb.rotation.x = m.userData.tilt;
+    group.add(orb); group.add(m); planets.push(m);
+  });
+  n.__group.add(group);
+  orbit = { group, planets, node: n };
+  // namnskyltar på grannar
+  for (const nb of data.nodes) {
+    if (!outIds.has(nb.id) && !inIds.has(nb.id)) continue;
+    const sp = textSprite(shortName(nb.id), outIds.has(nb.id) ? "#ffcf7a" : "#7ab8ff", 24); sp.scale.multiplyScalar(0.7); sp.position.set(0, sizeOf(nb) + 3, 0);
+    nb.__group.add(sp); neighbourLabels.push({ n: nb, sp });
+  }
+  const self = textSprite(shortName(n.id), "#ffffff", 30); self.position.set(0, -(sizeOf(n) + 4), 0); group.add(self);
+}
+const clock = new THREE.Clock();
+(function spin() {
+  const t = clock.getElapsedTime();
+  if (orbit) for (const m of orbit.planets) {
+    const { ring, angle, tilt, speed } = m.userData; const a = angle + t * speed;
+    const v = new THREE.Vector3(Math.cos(a) * ring, 0, Math.sin(a) * ring).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
+    m.position.copy(v);
+  }
+  requestAnimationFrame(spin);
+})();
+// hovra planet → typ
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+addEventListener("pointermove", e => {
+  const tip = document.getElementById("planetTip");
+  if ((variant !== "B" && variant !== "D") || !orbit) { tip.style.display = "none"; return; }
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, graph.camera());
+  const hit = ray.intersectObjects(orbit.planets, false)[0];
+  document.querySelectorAll(".chip.hl").forEach(c => c.classList.remove("hl"));
+  if (!hit) { tip.style.display = "none"; return; }
+  const p = hit.object.userData.p;
+  const row = document.querySelector(`#panelA .chip[data-planet="${orbit.node.planets.indexOf(p)}"]`);
+  if (row) { row.classList.add("hl"); row.scrollIntoView({ block: "nearest" }); }
+  tip.innerHTML = `<code>${esc(p.name)}</code><span class="k">${esc(p.kind)}</span>${p.type ? `<br><code>${esc(p.type)}</code>` : ""}`;
+  tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px"; tip.style.display = "block";
+});
+
+// ---------- vyerna ----------
+const linkItems = (ls, side) => ls.map(l => `<div class="item"><a class="nav" data-id="${esc(l[side].id)}">${esc(shortName(l[side].id))}</a> <span class="sub">${esc(kindTxt(l[side].kind))}</span><br>${l.names.map(x => `<code>${esc(x)}</code>`).join("<br>")}</div>`).join("") || `<div class="sub">Inga</div>`;
+const planetList = n => n.planets.length ? n.planets.map((p, i) => `<span class="chip" data-planet="${i}" style="border-left:3px solid ${planetColor(p.kind)};padding-left:6px"><code>${esc(p.name)}</code><span class="k">${esc(p.kind)}</span>${p.type ? `<br><code>${esc(p.type)}</code>` : ""}</span>`).join("") : `<div class="sub">Inga exporter</div>`;
+const alsoUses = n => n.alsoUses?.length ? `<div class="sub" style="margin-top:8px">Använder även: ${n.alsoUses.map(a => `<code>${esc(a)}</code>`).join(", ")}</div>` : "";
+
+function renderA(n, out, inn) {
+  document.getElementById("panelABody").innerHTML = `
+    <h2>${esc(n.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt(n.kind)}</span>
+    <h3>${n.kind === "package" ? "Det kodbasen använder härifrån" : "Planeter"} (${n.planets.length})</h3>${planetList(n)}
+    <h3 style="color:var(--out)">Använder (${out.length})</h3>${linkItems(out, "target")}
+    <h3 style="color:var(--in)">Används av (${inn.length})</h3>${linkItems(inn, "source")}
+    ${n.alsoUses?.length ? `<h3>Använder även</h3>${n.alsoUses.map(a => `<code>${esc(a)}</code>`).join("<br>")}` : ""}`;
+  document.getElementById("panelA").style.display = "block";
+}
+function renderB(n, out, inn) {
+  buildSolar(n);
+  document.getElementById("cardBBody").innerHTML = `
+    <h2>${esc(n.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt(n.kind)}</span>
+    <div class="sub">${n.planets.length} planeter kretsar runt stjärnan, håll musen över en för att se typen.</div>
+    <div style="margin-top:6px"><b style="color:var(--out)">Använder ${out.length}</b> · <b style="color:var(--in)">Används av ${inn.length}</b></div>
+    ${alsoUses(n)}`;
+  document.getElementById("cardB").style.display = "block";
+}
+function renderD(n, out, inn) { renderA(n, out, inn); buildSolar(n); }
+function renderC(n, out, inn) {
+  document.getElementById("stripCBody").innerHTML = `
+    <div class="col in"><h3 style="color:var(--in)">← Används av (${inn.length})</h3>${linkItems(inn, "source")}</div>
+    <div class="center"><h2>${esc(n.id.replace(/^pkg:/, ""))}</h2><span class="tag">${kindTxt(n.kind)}</span>
+      <div class="sub">${n.kind === "package" ? "Det kodbasen använder härifrån" : "Planeter"}</div>${planetList(n)}${alsoUses(n)}</div>
+    <div class="col out"><h3 style="color:var(--out)">Använder (${out.length}) →</h3>${linkItems(out, "target")}</div>`;
+  document.getElementById("stripC").style.display = "block";
+}
+
+function select(n) {
+  selected = n; outIds = new Set(); inIds = new Set();
+  ["panelA", "cardB", "stripC"].forEach(id => document.getElementById(id).style.display = "none");
+  clearSolar();
+  if (n) {
+    const { out, inn } = linksOf(n);
+    out.forEach(l => outIds.add(l.target.id)); inn.forEach(l => inIds.add(l.source.id));
+    ({ A: renderA, B: renderB, C: renderC, D: renderD })[variant](n, out, inn);
+    document.querySelectorAll("a.nav[data-id]").forEach(a => a.onclick = () => select(data.nodes.find(x => x.id === a.dataset.id)));
+    flyTo(n, variant === "B" || variant === "D" ? 75 : 140);
+  }
+  bloom.strength = (variant === "B" || variant === "D") && n ? 0.25 : 0.9;
+  const panelW = variant === "D" && n && innerWidth > 800 ? 414 : 0; // galaxen ska inte gömma sig bakom panelen
+  if (graph.width() !== innerWidth - panelW) graph.width(innerWidth - panelW); // glöden gör text oläslig
+  data.nodes.forEach(x => x.__sprite && (x.__sprite.material.opacity = dimmed(x) ? 0.08 : 1));
+  graph.linkColor(graph.linkColor()).linkWidth(graph.linkWidth()).linkDirectionalParticles(graph.linkDirectionalParticles());
+}
+document.getElementById("panelA").addEventListener("pointerover", e => {
+  if (!orbit) return; const row = e.target.closest(".chip[data-planet]");
+  orbit.planets.forEach((m, i) => m.scale.setScalar(row && +row.dataset.planet === i ? 2.2 : 1));
+});
+window.__proto = { select, data }; // för felsökning
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => select(null));
+addEventListener("keydown", e => { if (e.key === "Escape") select(null); });
+
+// ---------- variant-växlare (prototyp-verktyg) ----------
+const keys = Object.keys(VARIANTS);
+document.getElementById("vlabel").textContent = `${variant} (${VARIANTS[variant]})`;
+const go = d => { const i = (keys.indexOf(variant) + d + keys.length) % keys.length; params.set("variant", keys[i]); location.search = params.toString(); };
+document.getElementById("prev").onclick = () => go(-1);
+document.getElementById("next").onclick = () => go(1);
+addEventListener("keydown", e => { if (e.target.closest("input,textarea,[contenteditable]")) return; if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
+</script>
+</body>
+</html>
