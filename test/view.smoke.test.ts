@@ -431,10 +431,18 @@ describe("galaxy view (smoke)", () => {
     // and the blue one (math.ts uses Button.tsx, index 4) are both visible.
     const connectionMidpoint = (index: number) =>
       page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(index), index);
+    const particlesStartAt = (index: number) =>
+      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionParticlesStartAt(index), index);
     const [goldConnection, blueConnection] = [await connectionMidpoint(1), await connectionMidpoint(4)];
     expect(Math.hypot(goldConnection.x - blueConnection.x, goldConnection.y - blueConnection.y)).toBeGreaterThan(8);
     expect(isGold(await coloursAround(goldConnection, 9))).toBe(true);
     expect(isBlue(await coloursAround(blueConnection, 9))).toBe(true);
+    // The particles move the way the data travels: from the file imported from to the file that imports it.
+    // Outward to the blue planet main.ts (index 0), and on each line of the import cycle its own way: inward on
+    // the gold one (index 1, from math.ts) and outward on the blue one (index 4, from Button.tsx).
+    expect(await particlesStartAt(0)).toBe("src/components/Button.tsx");
+    expect(await particlesStartAt(1)).toBe("src/lib/math.ts");
+    expect(await particlesStartAt(4)).toBe("src/components/Button.tsx");
     // The same for the planet math.ts: a gold line and a blue line from the selected star, bent apart, and a sphere
     // that is half gold and half blue.
     const planetLine = async (colour: "gold" | "blue") =>
@@ -538,6 +546,8 @@ describe("galaxy view (smoke)", () => {
     await clickStar("src/main.ts");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     await expect.poll(() => codeLines.count(), slow).toBe(83);
+    // Its particles move inward, from the gold planet Button.tsx (index 0) to main.ts.
+    expect(await particlesStartAt(0)).toBe("src/components/Button.tsx");
     const importLine = codeLines.nth(80);
     const isInView = async () => {
       const line = (await importLine.boundingBox())!;

@@ -186,7 +186,7 @@ function drawGalaxy(
       return group;
     })
     // Lines stay faint; hovering one brightens it and shows its data flow.
-    // The selected star's connections are gold (uses) or blue (used by), with particles in the import's direction.
+    // The selected star's connections are gold (uses) or blue (used by), with particles in the data's direction.
     // The library's line opacity is one value for all lines, so each line's opacity is the alpha in its colour instead.
     .linkColor((connection) => {
       const colour = directionColour(selection.directionOf(connection));
@@ -201,7 +201,9 @@ function drawGalaxy(
     .linkDirectionalParticles((connection) => (selection.directionOf(connection) ? 3 : 0))
     .linkDirectionalParticleColor((connection) => directionColour(selection.directionOf(connection)) ?? "#ffffff")
     .linkDirectionalParticleWidth(1.6)
-    .linkDirectionalParticleSpeed(0.006)
+    // A connection's source imports from its target, so the data travels from target to source: a negative speed
+    // runs the library's particles that way, without swapping the ends that the bends, hover and tooltips rely on.
+    .linkDirectionalParticleSpeed(-0.006)
     .linkHoverPrecision(4)
     .linkLabel((connection) => connectionLabel(endId(connection.source), endId(connection.target), connection.dataFlow))
     .onLinkHover((connection) => {
@@ -485,6 +487,11 @@ function endId(end: string | GraphStar): string {
 
 const PLANET_COLOURS = { uses: "gold", "used-by": "blue", both: "gold and blue" } as const;
 
+/** A per-connection graph setting's value for one connection: the setting is a value or a function of the connection. */
+function valueOf(setting: unknown, connection: GraphConnection): number {
+  return Number(typeof setting === "function" ? setting(connection) : setting);
+}
+
 /** Lets the smoke test find stars, planets and connections on screen, to click and hover them like a user would. */
 function smokeTestHooks(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
@@ -524,6 +531,12 @@ function smokeTestHooks(
       if (connection.__curve) return toScreen(connection.__curve.getPoint(0.5));
       const [a, b] = [connection.source, connection.target] as GraphStar[];
       return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
+    },
+    connectionParticlesStartAt: (index) => {
+      const connection = graph.graphData().links[index]!;
+      if (!valueOf(graph.linkDirectionalParticles(), connection)) return null;
+      const speed = valueOf(graph.linkDirectionalParticleSpeed(), connection);
+      return endId(speed < 0 ? connection.target : connection.source);
     },
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
