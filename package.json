@@ -12,6 +12,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-view.mjs",
     "test": "vitest run",
+    "test:fast": "vitest run --exclude test/view.smoke.test.ts",
+    "check": "npm run typecheck && npm run build && npm test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/view/tsconfig.json"
   },
   "engines": {

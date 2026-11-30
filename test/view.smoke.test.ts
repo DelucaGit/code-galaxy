@@ -111,14 +111,13 @@ beforeAll(async () => {
   execFileSync(process.execPath, ["scripts/build-view.mjs"], { stdio: "inherit" });
   server = await startGalaxyServer(smallGalaxy, join(process.cwd(), "dist", "view"), { codebaseRoot: project.root });
   browser = await launchBrowser();
-}, 60_000);
+});
 
 afterAll(async () => {
   await browser?.close();
   await server?.close();
   project.cleanup();
-  // Closing a software-rendered browser can take over 10 s while the rest of the suite runs at the same time.
-}, 30_000);
+});
 
 describe("galaxy view (smoke)", () => {
   it("loads a small galaxy from the local server only, without console errors", async (context) => {
