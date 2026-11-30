@@ -1,6 +1,7 @@
 import ForceGraph3D, { type ForceGraph3DInstance } from "3d-force-graph";
 import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
 import { DIRECTION_COLOURS, folderColour } from "./colours.js";
@@ -159,6 +160,18 @@ function drawGalaxy(
   const groups = new Map<string, THREE.Group>();
   const sizes = new Map<string, number>();
   const selection = new StarSelection();
+  // The sun is the main entry point: the one with the most connections. With nothing selected the camera orbits
+  // around it; with a star selected, around that star; with neither, around the galaxy centre as the library does.
+  const sun = stars
+    .filter((star) => star.kind === "entry-point")
+    .reduce<GraphStar | undefined>(
+      (best, star) => (!best || (connectionCounts.get(star.id) ?? 0) > (connectionCounts.get(best.id) ?? 0) ? star : best),
+      undefined,
+    );
+  const orbitStar = () => selection.star ?? sun;
+  /** Until when the library's camera flight runs (zoom-to-fit, fly-in); the orbit centre does not follow meanwhile. */
+  let cameraFlightUntil = 0;
+  let draggingStar = false;
   // The library's constructor is not generic, so the star and connection types are set here.
   const graph = new ForceGraph3D(element, { controlType: "orbit" }) as unknown as ForceGraph3DInstance<GraphStar, GraphConnection>;
   graph
@@ -214,11 +227,16 @@ function drawGalaxy(
     .onEngineStop(() => {
       if (zoomedToFit) return;
       zoomedToFit = true;
-      graph.zoomToFit(800, 40);
+      cameraFlightUntil = performance.now() + 800;
+      if (sun) zoomToFitAround(graph, sun, 800, 40);
+      else graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      installSmokeTestHooks(smokeTestHooks(graph, groups, sizes, selection, codeView));
+      installSmokeTestHooks(smokeTestHooks(graph, groups, sizes, selection, codeView, () => orbitStar()?.id ?? null));
     })
+    // A dragged star stays under the pointer: the orbit centre catches up with it once it is let go.
+    .onNodeDrag(() => (draggingStar = true))
+    .onNodeDragEnd(() => (draggingStar = false))
     // Planets are children of the selected star's 3D object, so the library reports a click on one as a click on
     // the selected star, or on the background when the pointer is on a planet's line.
     // Only stars can be selected: clicking a neighbour galaxy does nothing.
@@ -329,12 +347,32 @@ function drawGalaxy(
   function flyTo(star: GraphStar): void {
     const distance = 75;
     const ratio = 1 + distance / Math.hypot(star.x || 1, star.y || 1, star.z || 1);
+    cameraFlightUntil = performance.now() + 1100;
     graph.cameraPosition({ x: (star.x ?? 0) * ratio, y: (star.y ?? 0) * ratio, z: (star.z ?? 0) * ratio }, star as { x: number; y: number; z: number }, 1100);
   }
 
+  /**
+   * The orbit centre glides to the orbit star and follows it while the layout settles. The camera moves along by the
+   * same step, so the view pans smoothly and never turns or jumps.
+   */
+  function followOrbitStar(elapsedMs: number): void {
+    const star = orbitStar();
+    if (!star || draggingStar || performance.now() < cameraFlightUntil) return;
+    const controls = graph.controls() as OrbitControls;
+    const step = new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0).sub(controls.target);
+    if (step.lengthSq() < 1e-8) return;
+    if (step.length() > 0.01) step.multiplyScalar(1 - Math.exp(-elapsedMs / 250));
+    controls.target.add(step);
+    graph.camera().position.add(step);
+  }
+
   // Planets orbit; hovering one, or its line from the selected star, shows the connection's data flow.
+  let lastFrame = performance.now();
   const spin = () => {
-    selection.solarSystem?.update(performance.now() / 1000, graph.camera());
+    const now = performance.now();
+    followOrbitStar(now - lastFrame);
+    lastFrame = now;
+    selection.solarSystem?.update(now / 1000, graph.camera());
     requestAnimationFrame(spin);
   };
   spin();
@@ -392,6 +430,29 @@ function drawGalaxy(
     lightUpCodeOf(selection.star.id, undefined);
   };
   return { graph, refreshSolarSystem };
+}
+
+/**
+ * The library's zoom-to-fit (three-render-objects' fitToBbox), with a given star in the middle instead of the
+ * galaxy's centre: the camera keeps its direction and backs off until every star fits, padding in pixels included.
+ */
+function zoomToFitAround(graph: ForceGraph3DInstance<GraphStar, GraphConnection>, star: GraphStar, ms: number, padding: number): void {
+  const camera = graph.camera() as THREE.PerspectiveCamera;
+  camera.updateMatrixWorld();
+  const forward = camera.getWorldDirection(new THREE.Vector3());
+  const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  const vFovHalf = (((1 - (padding * 2) / graph.height()) * camera.fov) / 2) * (Math.PI / 180);
+  const hFovHalf = Math.atan(Math.tan(vFovHalf) * camera.aspect);
+  const centre = new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0);
+  let distance = 0;
+  for (const other of graph.graphData().nodes) {
+    const local = new THREE.Vector3(other.x ?? 0, other.y ?? 0, other.z ?? 0).sub(centre);
+    const across = Math.max(Math.abs(local.dot(up)) / Math.tan(vFovHalf), Math.abs(local.dot(right)) / Math.tan(hFovHalf));
+    distance = Math.max(distance, across - local.dot(forward));
+  }
+  const position = centre.clone().addScaledVector(forward, -distance);
+  graph.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: centre.x, y: centre.y, z: centre.z }, ms);
 }
 
 /** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
@@ -499,6 +560,7 @@ function smokeTestHooks(
   sizes: Map<string, number>,
   selection: StarSelection,
   codeView: CodeView,
+  orbitStarId: () => string | null,
 ): SmokeTestHooks {
   const toScreen = (position: THREE.Vector3) => graph.graph2ScreenCoords(position.x, position.y, position.z);
   const onScreen = (object: THREE.Object3D) => toScreen(object.getWorldPosition(new THREE.Vector3()));
@@ -541,6 +603,10 @@ function smokeTestHooks(
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
+    orbitTarget: () => {
+      const { x, y, z } = (graph.controls() as OrbitControls).target;
+      return { starId: orbitStarId(), x, y, z };
+    },
   };
 }
 

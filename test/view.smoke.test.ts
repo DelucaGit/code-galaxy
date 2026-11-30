@@ -293,6 +293,17 @@ describe("galaxy view (smoke)", () => {
     // Software rendering is slow, so the page can take a while to answer.
     const slow = { timeout: 10_000 };
 
+    /** The star the camera orbits around, once the orbit centre has caught up with it (null until then). */
+    const orbitStar = () =>
+      page.evaluate(() => {
+        const hooks = globalThis as unknown as SmokeTestHooks;
+        const { starId, x, y, z } = hooks.orbitTarget();
+        const star = starId ? hooks.starPositions()[starId] : undefined;
+        return star && Math.hypot(x - star[0], y - star[1], z - star[2]) < 1 ? starId : null;
+      });
+    // With nothing selected the camera orbits around the main entry point, the sun.
+    await expect.poll(orbitStar, slow).toBe("src/main.ts");
+
     // A neighbour galaxy shows its name on hover (clickStar waits for it), but clicking it selects nothing.
     await clickStar("pkg:react", "react");
     await page.waitForTimeout(500);
@@ -332,6 +343,8 @@ describe("galaxy view (smoke)", () => {
 
     // The code view is about 45% of the window wide, and the selected star is not hidden behind it.
     await page.waitForTimeout(1300); // fly-in
+    // The camera orbits around the selected star.
+    await expect.poll(orbitStar, slow).toBe("src/components/Button.tsx");
     const star = (await starOnScreen("src/components/Button.tsx"))!;
     const codeViewBox = (await codeView.boundingBox())!;
     expect(codeViewBox.width / 1280).toBeGreaterThan(0.4);
@@ -540,6 +553,8 @@ describe("galaxy view (smoke)", () => {
     await page.keyboard.press("Escape");
     await expect.poll(() => codeView.isVisible(), slow).toBe(false);
     expect(await page.getAttribute("body", "data-selected-star")).toBe("");
+    // Back to orbiting around the sun.
+    await expect.poll(orbitStar, slow).toBe("src/main.ts");
 
     // A plain gold planet (no import cycle), hovered on its sphere, lights up only the import of it: line 81 of
     // main.ts, which is below the fold, so the code scrolls to it.
