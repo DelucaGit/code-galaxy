@@ -41,12 +41,13 @@ export interface SmokeTestHooks {
   planetLineMidpointsOnScreen(id: string): Array<{ colour: "gold" | "blue"; point: ScreenPoint }>;
   /** Where the middle of a connection (by its index in the graph data) is on screen, along its curve when it is bent. */
   connectionMidpointOnScreen(index: number): ScreenPoint;
+  /** How the graph draws a connection (by its index in the graph data): its line colour and how many particles run on it. */
+  connectionLook(index: number): { colour: string; particles: number };
   /**
-   * The star id at the end where a connection's (by its index in the graph data) particles start, as the graph
-   * library's particle speed says: they run from source to target, or the other way when the speed is negative.
-   * Null when the connection has no particles.
+   * The lines from the selected star to a planet (by its star id), each with its colour and the end its pulses start
+   * at: "planet" when the data flows into the selected star, "star" when it flows out to the planet. Empty for no such planet.
    */
-  connectionParticlesStartAt(index: number): string | null;
+  planetLinePulsesStartAt(id: string): Array<{ colour: "gold" | "blue"; startsAt: "star" | "planet" }>;
   /** The lines (1-based) lit up in the code view, in order, each with its tone; empty when none are. */
   highlightedCodeLines(): Array<{ line: number; tone: "uses" | "used-by" }>;
   /** Each star's position in the 3D layout, by star id. */

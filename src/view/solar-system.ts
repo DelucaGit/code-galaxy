@@ -66,8 +66,10 @@ export type SolarSystem = {
   planetAt(ray: THREE.Raycaster): number | null;
   /** A planet's position in the scene. */
   planetPosition(index: number): THREE.Vector3;
-  /** The middle of a line (by its place in the planet's colours) from the star to a planet, in the scene. */
+  /** The middle of a line (by its place in the planet's lines) from the star to a planet, in the scene. */
   lineMidpoint(index: number, line?: number): THREE.Vector3;
+  /** The end of a planet's line (by its place in the planet's lines) where its pulses start. */
+  pulsesStartAt(index: number, line: number): PulseStart;
   /** Moves the planets along their orbits; with the camera, a two-coloured planet's lines and halves face it. */
   update(seconds: number, camera?: THREE.Camera): void;
   /** Enlarges one planet (index), or none. */
@@ -75,21 +77,30 @@ export type SolarSystem = {
   dispose(): void;
 };
 
+/** The end of a planet's line where its pulses start: where the data comes from. */
+export type PulseStart = "star" | "planet";
+
+/** A line from the star to a planet: its colour and where its pulses start. */
+export type PlanetLine = { colour: string; pulsesFrom: PulseStart };
+
 /** How far the control point of a two-coloured planet's lines sits from the straight line, so they bend apart. */
 const BEND = 2.4;
 const BENT_LINE_POINTS = 16;
+/** Pulses per line, and how many seconds one takes from end to end. */
+const PULSES = 3;
+const PULSE_SECONDS = 2.5;
 
 /**
  * The planets of a clicked star, orbiting it on 1–3 tilted orbits, each with its name tag
- * and a line from the star, in the planet's colour. A planet with two colours (an import cycle) is half one colour,
- * half the other, with one line in each colour, bent apart so both show.
+ * and a line from the star, in the planet's colour, with small pulses moving along it the way the data flows.
+ * A planet with two lines (an import cycle) is half one colour, half the other, with its lines bent apart so both show.
  */
-export function buildSolarSystem(planets: Array<{ name: string; colours: string[] }>, starRadius: number): SolarSystem {
+export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLine[] }>, starRadius: number): SolarSystem {
   const group = new THREE.Group();
   const meshes: THREE.Mesh[] = [];
   const lines: Array<THREE.Line<THREE.BufferGeometry>> = [];
   /** Per line: its planet (index) and how it bends (0: straight, 1 or -1: to either side). */
-  const lineInfo: Array<{ planet: number; bend: number; midpoint: THREE.Vector3 }> = [];
+  const lineInfo: Array<{ planet: number; bend: number; midpoint: THREE.Vector3; pulsesFrom: PulseStart; pulses: THREE.Mesh[] }> = [];
   /** Per planet: its lines (indexes into `lines`). */
   const linesOf: number[][] = [];
   const innerRadius = starRadius + 9;
@@ -107,10 +118,11 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
 
   planets.forEach((planet, index) => {
     const orbit = orbits[index % orbitCount]!;
-    const twoColours = planet.colours.length > 1;
+    const colours = planet.lines.map((line) => line.colour);
+    const twoColours = colours.length > 1;
     const mesh = new THREE.Mesh(
-      twoColours ? halvedSphere(1.6, planet.colours[0]!, planet.colours[1]!) : new THREE.SphereGeometry(1.6, 16, 16),
-      twoColours ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshBasicMaterial({ color: planet.colours[0] }),
+      twoColours ? halvedSphere(1.6, colours[0]!, colours[1]!) : new THREE.SphereGeometry(1.6, 16, 16),
+      twoColours ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshBasicMaterial({ color: colours[0] }),
     );
     mesh.userData = {
       radius: orbit.radius,
@@ -118,7 +130,7 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
       angle: (index / planets.length) * Math.PI * 2,
       speed: 0.25 / (1 + (index % orbitCount)),
     };
-    const tag = textSprite(planet.name, planet.colours[0]!, 26);
+    const tag = textSprite(planet.name, colours[0]!, 26);
     tag.scale.multiplyScalar(0.6);
     tag.position.set(0, 3, 0);
     mesh.add(tag);
@@ -126,7 +138,7 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
     meshes.push(mesh);
 
     linesOf.push(
-      planet.colours.map((colour, i) => {
+      planet.lines.map(({ colour, pulsesFrom }, i) => {
         const pointCount = twoColours ? BENT_LINE_POINTS + 1 : 2;
         const line = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(Array.from({ length: pointCount }, () => new THREE.Vector3())),
@@ -134,7 +146,12 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
         );
         group.add(line);
         lines.push(line);
-        lineInfo.push({ planet: index, bend: twoColours ? (i === 0 ? 1 : -1) : 0, midpoint: new THREE.Vector3() });
+        const pulses = Array.from({ length: PULSES }, () => {
+          const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: colour }));
+          group.add(pulse);
+          return pulse;
+        });
+        lineInfo.push({ planet: index, bend: twoColours ? (i === 0 ? 1 : -1) : 0, midpoint: new THREE.Vector3(), pulsesFrom, pulses });
         return lines.length - 1;
       }),
     );
@@ -163,6 +180,9 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
     lineMidpoint(index, line = 0) {
       return group.localToWorld(lineInfo[linesOf[index]![line]!]!.midpoint.clone());
     },
+    pulsesStartAt(index, line) {
+      return lineInfo[linesOf[index]![line]!]!.pulsesFrom;
+    },
     update(seconds, camera) {
       // Where the camera is, seen from the star: bent lines bend sideways to it, and halved spheres face it.
       if (camera) group.worldToLocal(camera.getWorldPosition(toCamera));
@@ -178,15 +198,21 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
         for (const lineIndex of linesOf[index]!) {
           const info = lineInfo[lineIndex]!;
           const positions = lines[lineIndex]!.geometry.attributes.position!;
+          // A straight line is the curve with its control point in the middle.
+          control.copy(mesh.position).multiplyScalar(0.5);
+          if (info.bend !== 0) control.addScaledVector(side, BEND * info.bend);
+          curve.v2.copy(mesh.position);
           if (info.bend === 0) {
             positions.setXYZ(1, mesh.position.x, mesh.position.y, mesh.position.z);
-            info.midpoint.copy(mesh.position).multiplyScalar(0.5);
           } else {
-            control.copy(mesh.position).multiplyScalar(0.5).addScaledVector(side, BEND * info.bend);
-            curve.v2.copy(mesh.position);
             curve.getPoints(BENT_LINE_POINTS).forEach((point, i) => positions.setXYZ(i, point.x, point.y, point.z));
-            curve.getPoint(0.5, info.midpoint);
           }
+          curve.getPoint(0.5, info.midpoint);
+          // Pulses go from the star (0) to the planet (1), or the other way, evenly spaced.
+          info.pulses.forEach((pulse, i) => {
+            const along = (seconds / PULSE_SECONDS + i / PULSES) % 1;
+            curve.getPoint(info.pulsesFrom === "star" ? along : 1 - along, pulse.position);
+          });
           positions.needsUpdate = true;
           lines[lineIndex]!.geometry.computeBoundingSphere();
         }

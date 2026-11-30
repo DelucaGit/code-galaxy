@@ -310,6 +310,14 @@ describe("galaxy view (smoke)", () => {
     expect((await page.getAttribute("body", "data-selected-star")) ?? "").toBe("");
     expect(await codeView.isVisible()).toBe(false);
 
+    // How Button.tsx's connections look with nothing selected (pointer off every line): main.ts uses it (index 0),
+    // it uses math.ts (index 1), and math.ts uses it back (index 4).
+    const connectionLook = (index: number) =>
+      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionLook(index), index);
+    await page.mouse.move(30, 400, { steps: 3 });
+    const unselectedLooks = [await connectionLook(0), await connectionLook(1), await connectionLook(4)];
+    expect(unselectedLooks.map((look) => look.particles)).toEqual([0, 0, 0]);
+
     await clickStar("src/components/Button.tsx");
     await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
@@ -439,25 +447,21 @@ describe("galaxy view (smoke)", () => {
     const isBlue = (sample: { brightestBlue: number; gold: number; blue: number }) => sample.brightestBlue > 200 && sample.blue > sample.gold;
     await page.mouse.move(30, 400, { steps: 3 });
 
-    // The selected star's connections light up, near full brightness, not faint. math.ts also uses Button.tsx back
-    // (an import cycle), so its two connections are bent apart: the gold one (Button.tsx uses math.ts, index 1)
-    // and the blue one (math.ts uses Button.tsx, index 4) are both visible.
-    const connectionMidpoint = (index: number) =>
-      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(index), index);
-    const particlesStartAt = (index: number) =>
-      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionParticlesStartAt(index), index);
-    const [goldConnection, blueConnection] = [await connectionMidpoint(1), await connectionMidpoint(4)];
-    expect(Math.hypot(goldConnection.x - blueConnection.x, goldConnection.y - blueConnection.y)).toBeGreaterThan(8);
-    expect(isGold(await coloursAround(goldConnection, 9))).toBe(true);
-    expect(isBlue(await coloursAround(blueConnection, 9))).toBe(true);
-    // The particles move the way the data travels: from the file imported from to the file that imports it.
-    // Outward to the blue planet main.ts (index 0), and on each line of the import cycle its own way: inward on
-    // the gold one (index 1, from math.ts) and outward on the blue one (index 4, from Button.tsx).
-    expect(await particlesStartAt(0)).toBe("src/components/Button.tsx");
-    expect(await particlesStartAt(1)).toBe("src/lib/math.ts");
-    expect(await particlesStartAt(4)).toBe("src/components/Button.tsx");
-    // The same for the planet math.ts: a gold line and a blue line from the selected star, bent apart, and a sphere
-    // that is half gold and half blue.
+    // Only planets: the selected star's connections to the far stars keep the faint look they have with nothing
+    // selected (no gold or blue, no particles), so nothing points at the far stars.
+    expect([await connectionLook(0), await connectionLook(1), await connectionLook(4)]).toEqual(unselectedLooks);
+    // The pulses on the planets' lines move the way the data travels: from the file imported from to the file that
+    // imports it. Outward to the blue planet main.ts, and on each line of the import cycle math.ts its own way:
+    // inward on the gold one, outward on the blue one.
+    const pulsesStartAt = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLinePulsesStartAt(id), id);
+    expect(await pulsesStartAt("src/main.ts")).toEqual([{ colour: "blue", startsAt: "star" }]);
+    expect(await pulsesStartAt("src/lib/math.ts")).toEqual([
+      { colour: "gold", startsAt: "planet" },
+      { colour: "blue", startsAt: "star" },
+    ]);
+    // The planet math.ts: a gold line and a blue line from the selected star, bent apart, and a sphere that is half
+    // gold and half blue.
     const planetLine = async (colour: "gold" | "blue") =>
       (await page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLineMidpointsOnScreen(id), "src/lib/math.ts"))
         .find((line) => line.colour === colour)?.point ?? null;
@@ -561,8 +565,8 @@ describe("galaxy view (smoke)", () => {
     await clickStar("src/main.ts");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     await expect.poll(() => codeLines.count(), slow).toBe(83);
-    // Its particles move inward, from the gold planet Button.tsx (index 0) to main.ts.
-    expect(await particlesStartAt(0)).toBe("src/components/Button.tsx");
+    // The pulses on its line move inward, from the gold planet Button.tsx to main.ts.
+    expect(await pulsesStartAt("src/components/Button.tsx")).toEqual([{ colour: "gold", startsAt: "planet" }]);
     const importLine = codeLines.nth(80);
     const isInView = async () => {
       const line = (await importLine.boundingBox())!;

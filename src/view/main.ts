@@ -26,12 +26,7 @@ type GraphConnection = {
   source: string | GraphStar;
   target: string | GraphStar;
   dataFlow: string[];
-  /** Set by the library when the connection is drawn bent (see linkCurvature). */
-  __curve?: THREE.Curve<THREE.Vector3> | null;
 };
-/** How much the selected star's import cycle connections bend, so the gold and the blue one lie apart. */
-const CYCLE_CURVATURE = 0.15;
-
 const BLOOM = 0.9;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
@@ -40,10 +35,6 @@ const LARGE_GALAXY = { stars: 600, connections: 3000 };
 function withAlpha(hex: string, alpha: number): string {
   const [r, g, b] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function directionColour(direction: Direction | null): string | undefined {
-  return direction ? DIRECTION_COLOURS[direction] : undefined;
 }
 
 /** The clicked star, its neighbours and what was added to the scene for it. */
@@ -56,22 +47,6 @@ class StarSelection {
   planets: SolarSystemPlanet[] = [];
   /** The planet (index) under the pointer, on its sphere or its line. */
   hoveredPlanet: number | null = null;
-
-  /** "uses" for the selected star's own imports, "used-by" for imports of it. */
-  directionOf(connection: GraphConnection): Direction | null {
-    if (!this.star) return null;
-    if (endId(connection.source) === this.star.id) return "uses";
-    if (endId(connection.target) === this.star.id) return "used-by";
-    return null;
-  }
-
-  /** Whether a connection of the selected star is half of an import cycle: the other file imports it back. */
-  isInCycle(connection: GraphConnection): boolean {
-    const direction = this.directionOf(connection);
-    if (direction === "uses") return this.usedByIds.has(endId(connection.target));
-    if (direction === "used-by") return this.usesIds.has(endId(connection.source));
-    return false;
-  }
 
   isInvolved(id: string): boolean {
     return id === this.star?.id || this.usesIds.has(id) || this.usedByIds.has(id);
@@ -198,25 +173,12 @@ function drawGalaxy(
       sizes.set(star.id, size);
       return group;
     })
-    // Lines stay faint; hovering one brightens it and shows its data flow.
-    // The selected star's connections are gold (uses) or blue (used by), with particles in the data's direction.
+    // Lines stay faint, also the selected star's: its connections show as planets' lines instead (only planets).
+    // Hovering a line brightens it and shows its data flow.
     // The library's line opacity is one value for all lines, so each line's opacity is the alpha in its colour instead.
-    .linkColor((connection) => {
-      const colour = directionColour(selection.directionOf(connection));
-      if (colour) return withAlpha(colour, 0.95);
-      return withAlpha(connection === hoveredConnection ? "#c9d2ff" : "#6c78b8", 0.18);
-    })
+    .linkColor((connection) => withAlpha(connection === hoveredConnection ? "#c9d2ff" : "#6c78b8", 0.18))
     .linkOpacity(1)
-    // An import cycle's two connections would lie on the same line, so they bend apart (opposite ways, as they point
-    // opposite ways). The library bends lines only while it lays them out, which each change of linkWidth triggers.
-    .linkCurvature((connection) => (selection.isInCycle(connection) ? CYCLE_CURVATURE : 0))
-    .linkWidth((connection) => (selection.directionOf(connection) ? 0.6 : 0))
-    .linkDirectionalParticles((connection) => (selection.directionOf(connection) ? 3 : 0))
-    .linkDirectionalParticleColor((connection) => directionColour(selection.directionOf(connection)) ?? "#ffffff")
-    .linkDirectionalParticleWidth(1.6)
-    // A connection's source imports from its target, so the data travels from target to source: a negative speed
-    // runs the library's particles that way, without swapping the ends that the bends, hover and tooltips rely on.
-    .linkDirectionalParticleSpeed(-0.006)
+    .linkWidth(0)
     .linkHoverPrecision(4)
     .linkLabel((connection) => connectionLabel(endId(connection.source), endId(connection.target), connection.dataFlow))
     .onLinkHover((connection) => {
@@ -306,10 +268,6 @@ function drawGalaxy(
     if (bloom) bloom.strength = star ? 0.25 : BLOOM;
     fitToWindow();
     if (star) flyTo(star);
-    graph
-      .linkColor(graph.linkColor())
-      .linkWidth(graph.linkWidth())
-      .linkDirectionalParticles(graph.linkDirectionalParticles());
     document.body.dataset.selectedStar = star?.id ?? "";
   }
 
@@ -324,7 +282,12 @@ function drawGalaxy(
     const solarSystem = buildSolarSystem(
       selection.planets.map((planet) => ({
         name: nameOf(planet.id),
-        colours: directionsOf(planet).map((direction) => DIRECTION_COLOURS[direction]),
+        // The data flows from the file imported from to the file that imports it: into the selected star from a
+        // planet it uses (gold), out of it to a planet that uses it (blue).
+        lines: directionsOf(planet).map((direction) => ({
+          colour: DIRECTION_COLOURS[direction],
+          pulsesFrom: direction === "uses" ? ("planet" as const) : ("star" as const),
+        })),
       })),
       (sizes.get(star.id) ?? 4) / 2,
     );
@@ -590,15 +553,24 @@ function smokeTestHooks(
     },
     connectionMidpointOnScreen: (index) => {
       const connection = graph.graphData().links[index]!;
-      if (connection.__curve) return toScreen(connection.__curve.getPoint(0.5));
       const [a, b] = [connection.source, connection.target] as GraphStar[];
       return graph.graph2ScreenCoords(((a!.x ?? 0) + (b!.x ?? 0)) / 2, ((a!.y ?? 0) + (b!.y ?? 0)) / 2, ((a!.z ?? 0) + (b!.z ?? 0)) / 2);
     },
-    connectionParticlesStartAt: (index) => {
+    connectionLook: (index) => {
       const connection = graph.graphData().links[index]!;
-      if (!valueOf(graph.linkDirectionalParticles(), connection)) return null;
-      const speed = valueOf(graph.linkDirectionalParticleSpeed(), connection);
-      return endId(speed < 0 ? connection.target : connection.source);
+      const colour = graph.linkColor();
+      return {
+        colour: String(typeof colour === "function" ? colour(connection) : colour),
+        particles: valueOf(graph.linkDirectionalParticles(), connection),
+      };
+    },
+    planetLinePulsesStartAt: (id) => {
+      const index = selection.planets.findIndex((planet) => planet.id === id);
+      if (!selection.solarSystem || index < 0) return [];
+      return directionsOf(selection.planets[index]!).map((direction, line) => ({
+        colour: direction === "uses" ? "gold" : "blue",
+        startsAt: selection.solarSystem!.pulsesStartAt(index, line),
+      }));
     },
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
