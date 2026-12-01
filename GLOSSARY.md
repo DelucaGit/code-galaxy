@@ -22,6 +22,8 @@ _Avoid_: edge, link
 **Entry point**: A star that the framework or runtime calls from the outside, e.g. a Next.js page or an API route, or the file named in `main`/`bin` in `package.json`. It is where the flow begins. Usually no other star has connections into it, but it can (a layout may import another layout); what makes it an entry point is that something outside the codebase calls it. Looks different from ordinary stars.
 _Avoid_: root, start file
 
+**Sun**: The main entry point: the entry point with the most connections. It is drawn as a real sun, larger than every other star, and with nothing selected the camera orbits around it. Not the same thing as the selected star of a solar system.
+
 **Test star**: A star that is a test file. Shown by default but looks different from the app's own stars.
 
 **Solar system**: The selected star together with its planets orbiting it. Shown when a star is clicked.

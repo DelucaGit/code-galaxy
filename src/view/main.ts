@@ -20,6 +20,7 @@ import {
 } from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
 import { starlightMaker } from "./starlight.js";
+import { SUN_LOOK, sunMaker } from "./sun.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
 /** The library replaces source and target ids with the star objects once the layout starts. */
@@ -31,6 +32,7 @@ type GraphConnection = {
 const BLOOM = 0.9;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
+const SUN_SIZE_OVER_LARGEST_STAR = 3.5;
 
 /** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
 function withAlpha(hex: string, alpha: number): string {
@@ -120,6 +122,7 @@ function drawGalaxy(
   isVisible: (star: Star) => boolean,
 ): { graph: ForceGraph3DInstance<GraphStar, GraphConnection>; refreshSolarSystem: () => void } {
   const makeStarlight = starlightMaker();
+  const makeSun = sunMaker();
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
   const starsById = new Map(stars.map((star) => [star.id, star]));
   const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, dataFlow: c.dataFlow }));
@@ -144,6 +147,8 @@ function drawGalaxy(
       undefined,
     );
   const orbitStar = () => selection.star ?? sun;
+  const starlightSize = (star: GraphStar) => (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
+  const sunSize = SUN_SIZE_OVER_LARGEST_STAR * Math.max(0, ...stars.filter((star) => star !== sun).map(starlightSize));
   /** Until when the library's camera flight runs (zoom-to-fit, fly-in); the orbit centre does not follow meanwhile. */
   let cameraFlightUntil = 0;
   let draggingStar = false;
@@ -155,8 +160,8 @@ function drawGalaxy(
     // The selected star has its own name tag.
     .nodeLabel((star) => (star.id === selection.star?.id ? "" : textLabel(starName(star))))
     .nodeThreeObject((star) => {
-      const size = (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
-      const sprite = makeStarlight(star.kind, size);
+      const size = star === sun ? sunSize : starlightSize(star);
+      const sprite = star === sun ? makeSun(size) : makeStarlight(star.kind, size);
       const group = new THREE.Group();
       group.add(sprite);
       sprites.set(star.id, sprite);
@@ -199,7 +204,7 @@ function drawGalaxy(
     })
     .onBackgroundClick(() => selectHoveredPlanet() || select(null))
     .graphData({ nodes: stars, links: connections });
-  pushNeighbourGalaxiesOut(graph, connections);
+  arrangeGalaxy(graph, connections, sun && { id: sun.id, radius: sunSize / 2 });
 
   const isLarge = galaxy.stars.length > LARGE_GALAXY.stars || galaxy.connections.length > LARGE_GALAXY.connections;
   const bloom = isLarge ? undefined : new UnrealBloomPass(new THREE.Vector2(element.clientWidth, element.clientHeight), BLOOM, 0.4, 0.05);
@@ -408,8 +413,11 @@ function zoomToFitAround(graph: ForceGraph3DInstance<GraphStar, GraphConnection>
   graph.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: centre.x, y: centre.y, z: centre.z }, ms);
 }
 
-/** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
-function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<GraphStar, GraphConnection>, connections: GraphConnection[]): void {
+function arrangeGalaxy(
+  graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
+  connections: GraphConnection[],
+  sun: { id: string; radius: number } | undefined,
+): void {
   const isNeighbourId = (id: string) => id.startsWith(NEIGHBOUR_GALAXY_PREFIX);
   // The library's default link force strength (1 / the smaller number of connections) for the codebase's own connections.
   const connectionCount = new Map<string, number>();
@@ -418,11 +426,13 @@ function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<GraphStar, GraphCo
   }
   type Force = { strength(value: unknown): Force; distance(value: unknown): Force };
   const charge = graph.d3Force("charge") as unknown as Force;
-  charge.strength((star: GraphStar) => (star.kind === "neighbour-galaxy" ? -240 : -30));
+  const sunCharge = -30 * (1 + (sun?.radius ?? 0) / 10);
+  charge.strength((star: GraphStar) => (star.kind === "neighbour-galaxy" ? -240 : star.id === sun?.id ? sunCharge : -30));
   const connectionForce = graph.d3Force("link") as unknown as Force;
   const toNeighbour = (connection: GraphConnection) => isNeighbourId(endId(connection.target));
+  const touchesSun = (connection: GraphConnection) => [endId(connection.source), endId(connection.target)].includes(sun?.id ?? "");
   connectionForce
-    .distance((connection: GraphConnection) => (toNeighbour(connection) ? 160 : 30))
+    .distance((connection: GraphConnection) => (toNeighbour(connection) ? 160 : 30 + (touchesSun(connection) ? sun!.radius : 0)))
     .strength((connection: GraphConnection) =>
       toNeighbour(connection)
         ? 0.04
@@ -537,8 +547,10 @@ function smokeTestHooks(
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
     starLook: (id) => {
-      const material = sprites.get(id)?.material;
-      return material ? { colour: `#${material.color.getHexString()}`, opacity: material.opacity } : null;
+      const sprite = sprites.get(id);
+      if (!sprite) return null;
+      const look = sprite.name === SUN_LOOK ? "sun" : "starlight";
+      return { look, colour: `#${sprite.material.color.getHexString()}`, opacity: sprite.material.opacity };
     },
     orbitTarget: () => {
       const { x, y, z } = (graph.controls() as OrbitControls).target;

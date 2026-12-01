@@ -4,7 +4,7 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, STARLIGHT_COLOUR } from "../src/view/colours.js";
+import { DIRECTION_COLOURS, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 import { createFixtureProject } from "./fixture.js";
 
@@ -144,6 +144,7 @@ describe("galaxy view (smoke)", () => {
     const legendEntries = legend.locator(".legend-entry");
     expect(await legendEntries.allTextContents()).toEqual([
       "Star: a file, shining white",
+      "Sun: the main entry point, a large glowing sun with a corona",
       "Entry point: a larger white star",
       "Test star: a smaller white star",
       "Neighbour galaxy: faint white stars at the outskirts",
@@ -168,6 +169,7 @@ describe("galaxy view (smoke)", () => {
     const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
     const expectedSwatches = [
       [STARLIGHT_COLOUR],
+      [SUN_COLOURS.surface, SUN_COLOURS.corona],
       [STARLIGHT_COLOUR],
       [STARLIGHT_COLOUR],
       [STARLIGHT_COLOUR],
@@ -236,7 +238,15 @@ describe("galaxy view (smoke)", () => {
     const looks = Object.fromEntries(
       await Promise.all(smallGalaxy.stars.map(async (star) => [star.id, await starLook(star.id)] as const)),
     );
-    for (const look of Object.values(looks)) expect(look?.colour).toBe("#ffffff");
+    const sun = "src/main.ts";
+    expect(looks[sun]!.look).toBe("sun");
+    for (const [id, look] of Object.entries(looks).filter(([id]) => id !== sun)) {
+      expect(look?.look, id).toBe("starlight");
+      expect(look?.colour, id).toBe("#ffffff");
+    }
+    for (const other of smallGalaxy.stars.filter((star) => star.id !== sun)) {
+      expect(await starSize(sun), other.id).toBeGreaterThan(1.5 * (await starSize(other.id))!);
+    }
     expect(await starSize("src/lib/math.test.ts")).toBeLessThan((await starSize("pkg:react"))!);
     expect(looks["pkg:react"]!.opacity).toBeLessThan(looks["src/lib/math.ts"]!.opacity);
     expect(looks["src/lib/math.test.ts"]!.opacity).toBe(looks["src/lib/math.ts"]!.opacity);

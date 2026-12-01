@@ -1,4 +1,4 @@
-import { DIRECTION_COLOURS, STARLIGHT_COLOUR } from "./colours.js";
+import { DIRECTION_COLOURS, STARLIGHT_COLOUR, SUN_COLOURS } from "./colours.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
@@ -14,6 +14,11 @@ const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
 
 const LEGEND_ENTRIES: LegendEntry[] = [
   { text: "Star: a file, shining white", colours: [STARLIGHT_COLOUR], shape: "dots" },
+  {
+    text: "Sun: the main entry point, a large glowing sun with a corona",
+    colours: [SUN_COLOURS.surface, SUN_COLOURS.corona],
+    shape: "dots",
+  },
   { text: "Entry point: a larger white star", colours: [STARLIGHT_COLOUR], shape: "dots" },
   { text: "Test star: a smaller white star", colours: [STARLIGHT_COLOUR], shape: "dots" },
   {
