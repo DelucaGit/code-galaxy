@@ -4,7 +4,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
-import { DIRECTION_COLOURS, folderColour } from "./colours.js";
+import { DIRECTION_COLOURS, SPACE_COLOUR } from "./colours.js";
 import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import {
@@ -19,6 +19,8 @@ import {
   type SolarSystemPlanet,
 } from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
+import { starlightMaker } from "./starlight.js";
+import { SUN_LOOK, sunMaker } from "./sun.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
 /** The library replaces source and target ids with the star objects once the layout starts. */
@@ -28,8 +30,12 @@ type GraphConnection = {
   dataFlow: string[];
 };
 const BLOOM = 0.9;
+const BLOOM_WHILE_READING_CODE = 0.25;
+const OPACITY_OF_UNINVOLVED_STARS_WHILE_READING_CODE = 0.08;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
+const SUN_SIZE_OVER_LARGEST_STAR = 3.5;
+const MIN_FLY_IN_DISTANCE = 75;
 
 /** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
 function withAlpha(hex: string, alpha: number): string {
@@ -118,8 +124,8 @@ function drawGalaxy(
   galaxy: Galaxy,
   isVisible: (star: Star) => boolean,
 ): { graph: ForceGraph3DInstance<GraphStar, GraphConnection>; refreshSolarSystem: () => void } {
-  const colourOf = folderColours(galaxy.stars);
-  const glow = glowTexture();
+  const makeStarlight = starlightMaker();
+  const makeSun = sunMaker();
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
   const starsById = new Map(stars.map((star) => [star.id, star]));
   const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, dataFlow: c.dataFlow }));
@@ -144,28 +150,22 @@ function drawGalaxy(
       undefined,
     );
   const orbitStar = () => selection.star ?? sun;
+  const starlightSize = (star: GraphStar) => (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
+  const largestOtherStarlight = stars.reduce((largest, star) => (star === sun ? largest : Math.max(largest, starlightSize(star))), 0);
+  const sunSize = sun ? Math.max(starlightSize(sun), SUN_SIZE_OVER_LARGEST_STAR * largestOtherStarlight) : 0;
   /** Until when the library's camera flight runs (zoom-to-fit, fly-in); the orbit centre does not follow meanwhile. */
   let cameraFlightUntil = 0;
   let draggingStar = false;
   // The library's constructor is not generic, so the star and connection types are set here.
   const graph = new ForceGraph3D(element, { controlType: "orbit" }) as unknown as ForceGraph3DInstance<GraphStar, GraphConnection>;
   graph
-    .backgroundColor("#02030a")
+    .backgroundColor(SPACE_COLOUR)
     .showNavInfo(false)
     // The selected star has its own name tag.
     .nodeLabel((star) => (star.id === selection.star?.id ? "" : textLabel(starName(star))))
     .nodeThreeObject((star) => {
-      const material = new THREE.SpriteMaterial({
-        map: glow,
-        color: STAR_KIND_STYLE[star.kind].colour ?? colourOf(star),
-        opacity: STAR_KIND_STYLE[star.kind].opacity,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const sprite = new THREE.Sprite(material);
-      const size = (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
-      sprite.scale.set(size, size, 1);
+      const size = star === sun ? sunSize : starlightSize(star);
+      const sprite = star === sun ? makeSun(size) : makeStarlight(star.kind, size);
       const group = new THREE.Group();
       group.add(sprite);
       sprites.set(star.id, sprite);
@@ -194,7 +194,7 @@ function drawGalaxy(
       else graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      installSmokeTestHooks(smokeTestHooks(graph, groups, sizes, selection, codeView, () => orbitStar()?.id ?? null));
+      installSmokeTestHooks(smokeTestHooks(graph, groups, sprites, sizes, selection, codeView, () => orbitStar()?.id ?? null));
     })
     // A dragged star stays under the pointer: the orbit centre catches up with it once it is let go.
     .onNodeDrag(() => (draggingStar = true))
@@ -208,13 +208,12 @@ function drawGalaxy(
     })
     .onBackgroundClick(() => selectHoveredPlanet() || select(null))
     .graphData({ nodes: stars, links: connections });
-  pushNeighbourGalaxiesOut(graph, connections);
+  arrangeGalaxy(graph, connections, sun && { id: sun.id, radius: sunSize / 2 });
 
   const isLarge = galaxy.stars.length > LARGE_GALAXY.stars || galaxy.connections.length > LARGE_GALAXY.connections;
   const bloom = isLarge ? undefined : new UnrealBloomPass(new THREE.Vector2(element.clientWidth, element.clientHeight), BLOOM, 0.4, 0.05);
   if (bloom) graph.postProcessingComposer().addPass(bloom);
   document.body.dataset.bloom = bloom ? "on" : "off";
-  graph.scene().add(starrySky());
 
   const codeViewElement = document.getElementById("code-view")!;
   const codeView = createCodeView(codeViewElement, { onClose: () => select(null) });
@@ -259,16 +258,20 @@ function drawGalaxy(
     } else {
       codeView.hide();
     }
-    // The rest of the galaxy dims and the glow is toned down, so the text is readable.
     for (const shown of stars) {
       const sprite = sprites.get(shown.id);
       if (!sprite) continue;
-      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? 0.08 : STAR_KIND_STYLE[shown.kind].opacity;
+      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? OPACITY_OF_UNINVOLVED_STARS_WHILE_READING_CODE : STAR_KIND_STYLE[shown.kind].opacityWhenNothingSelected;
     }
-    if (bloom) bloom.strength = star ? 0.25 : BLOOM;
+    if (bloom) bloom.strength = star ? BLOOM_WHILE_READING_CODE : BLOOM;
     fitToWindow();
     if (star) flyTo(star);
     document.body.dataset.selectedStar = star?.id ?? "";
+    forgetHoveredName();
+  }
+
+  function forgetHoveredName(): void {
+    graph.enablePointerInteraction(false).enablePointerInteraction(true);
   }
 
   /** The selected star's planets: its directly connected own files, without neighbour galaxies or hidden test stars. */
@@ -282,10 +285,8 @@ function drawGalaxy(
     const solarSystem = buildSolarSystem(
       selection.planets.map((planet) => ({
         name: nameOf(planet.id),
-        // The data flows from the file imported from to the file that imports it: into the selected star from a
-        // planet it uses (gold), out of it to a planet that uses it (blue).
         lines: directionsOf(planet).map((direction) => ({
-          colour: DIRECTION_COLOURS[direction],
+          pulseColour: DIRECTION_COLOURS[direction],
           pulsesFrom: direction === "uses" ? ("planet" as const) : ("star" as const),
         })),
       })),
@@ -308,7 +309,7 @@ function drawGalaxy(
   }
 
   function flyTo(star: GraphStar): void {
-    const distance = 75;
+    const distance = Math.max(MIN_FLY_IN_DISTANCE, distanceToFit((graph.camera() as THREE.PerspectiveCamera).fov, graph.width() / graph.height(), selection.solarSystem?.reach ?? 0));
     const ratio = 1 + distance / Math.hypot(star.x || 1, star.y || 1, star.z || 1);
     cameraFlightUntil = performance.now() + 1100;
     graph.cameraPosition({ x: (star.x ?? 0) * ratio, y: (star.y ?? 0) * ratio, z: (star.z ?? 0) * ratio }, star as { x: number; y: number; z: number }, 1100);
@@ -418,8 +419,17 @@ function zoomToFitAround(graph: ForceGraph3DInstance<GraphStar, GraphConnection>
   graph.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: centre.x, y: centre.y, z: centre.z }, ms);
 }
 
-/** Neighbour galaxies sit on the outskirts: stronger repulsion, longer and weaker connections. */
-function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<GraphStar, GraphConnection>, connections: GraphConnection[]): void {
+function distanceToFit(fov: number, aspect: number, radius: number): number {
+  const verticalHalfFov = THREE.MathUtils.degToRad(fov / 2);
+  const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * aspect);
+  return radius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov));
+}
+
+function arrangeGalaxy(
+  graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
+  connections: GraphConnection[],
+  sun: { id: string; radius: number } | undefined,
+): void {
   const isNeighbourId = (id: string) => id.startsWith(NEIGHBOUR_GALAXY_PREFIX);
   // The library's default link force strength (1 / the smaller number of connections) for the codebase's own connections.
   const connectionCount = new Map<string, number>();
@@ -428,11 +438,13 @@ function pushNeighbourGalaxiesOut(graph: ForceGraph3DInstance<GraphStar, GraphCo
   }
   type Force = { strength(value: unknown): Force; distance(value: unknown): Force };
   const charge = graph.d3Force("charge") as unknown as Force;
-  charge.strength((star: GraphStar) => (star.kind === "neighbour-galaxy" ? -240 : -30));
+  const sunCharge = -30 * (1 + (sun?.radius ?? 0) / 10);
+  charge.strength((star: GraphStar) => (star.kind === "neighbour-galaxy" ? -240 : star.id === sun?.id ? sunCharge : -30));
   const connectionForce = graph.d3Force("link") as unknown as Force;
   const toNeighbour = (connection: GraphConnection) => isNeighbourId(endId(connection.target));
+  const touchesSun = (connection: GraphConnection) => [endId(connection.source), endId(connection.target)].includes(sun?.id ?? "");
   connectionForce
-    .distance((connection: GraphConnection) => (toNeighbour(connection) ? 160 : 30))
+    .distance((connection: GraphConnection) => (toNeighbour(connection) ? 160 : 30 + (touchesSun(connection) ? sun!.radius : 0)))
     .strength((connection: GraphConnection) =>
       toNeighbour(connection)
         ? 0.04
@@ -447,36 +459,6 @@ function starName(star: Star): string {
 
 function nameOf(id: string): string {
   return id.startsWith(NEIGHBOUR_GALAXY_PREFIX) ? id.slice(NEIGHBOUR_GALAXY_PREFIX.length) : fileName(id);
-}
-
-/** One colour per folder, by the folder's place in the sorted list of folders. */
-function folderColours(stars: Star[]): (star: Star) => string {
-  const folders = [...new Set(stars.map((star) => star.folder))].sort();
-  return (star) => folderColour(folders.indexOf(star.folder));
-}
-
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext("2d")!;
-  const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, "rgba(255,255,255,1)");
-  gradient.addColorStop(0.2, "rgba(255,255,255,0.8)");
-  gradient.addColorStop(0.5, "rgba(255,255,255,0.15)");
-  gradient.addColorStop(1, "rgba(255,255,255,0)");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, size, size);
-  return new THREE.CanvasTexture(canvas);
-}
-
-function starrySky(): THREE.Points {
-  const positions = new Float32Array(3000 * 3);
-  for (let i = 0; i < positions.length; i++) positions[i] = (Math.random() - 0.5) * 6000;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.PointsMaterial({ color: 0x8890b0, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.6 });
-  return new THREE.Points(geometry, material);
 }
 
 function fileName(id: string): string {
@@ -509,7 +491,7 @@ function endId(end: string | GraphStar): string {
   return typeof end === "string" ? end : end.id;
 }
 
-const PLANET_COLOURS = { uses: "gold", "used-by": "blue", both: "gold and blue" } as const;
+const PULSE_COLOURS = { uses: "gold", "used-by": "blue" } as const;
 
 /** A per-connection graph setting's value for one connection: the setting is a value or a function of the connection. */
 function valueOf(setting: unknown, connection: GraphConnection): number {
@@ -520,6 +502,7 @@ function valueOf(setting: unknown, connection: GraphConnection): number {
 function smokeTestHooks(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
   groups: Map<string, THREE.Group>,
+  sprites: Map<string, THREE.Sprite>,
   sizes: Map<string, number>,
   selection: StarSelection,
   codeView: CodeView,
@@ -538,16 +521,18 @@ function smokeTestHooks(
       return group ? onScreen(group) : null;
     },
     planets: () =>
-      selection.solarSystem
-        ? selection.planets.map((planet) => ({ id: planet.id, colour: PLANET_COLOURS[planet.direction] }))
-        : [],
+      selection.solarSystem ? selection.planets.map((planet) => ({ id: planet.id, direction: planet.direction })) : [],
+    planetLook: (id) => {
+      const index = selection.planets.findIndex((planet) => planet.id === id);
+      return selection.solarSystem && index >= 0 ? selection.solarSystem.look(index) : null;
+    },
     planetOnScreen: (id) => planetPointOnScreen(id, (solarSystem, index) => solarSystem.planetPosition(index)),
     planetLineMidpointOnScreen: (id) => planetPointOnScreen(id, (solarSystem, index) => solarSystem.lineMidpoint(index)),
     planetLineMidpointsOnScreen: (id) => {
       const planet = selection.planets.find((planet) => planet.id === id);
       if (!planet) return [];
       return directionsOf(planet).map((direction, line) => ({
-        colour: direction === "uses" ? "gold" : "blue",
+        pulses: PULSE_COLOURS[direction],
         point: planetPointOnScreen(id, (solarSystem, index) => solarSystem.lineMidpoint(index, line))!,
       }));
     },
@@ -568,16 +553,39 @@ function smokeTestHooks(
       const index = selection.planets.findIndex((planet) => planet.id === id);
       if (!selection.solarSystem || index < 0) return [];
       return directionsOf(selection.planets[index]!).map((direction, line) => ({
-        colour: direction === "uses" ? "gold" : "blue",
+        pulses: PULSE_COLOURS[direction],
         startsAt: selection.solarSystem!.pulsesStartAt(index, line),
       }));
     },
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
+    starSizeOnScreen: (id) => {
+      const group = groups.get(id);
+      const size = sizes.get(id);
+      if (!group || size === undefined) return null;
+      const centre = group.getWorldPosition(new THREE.Vector3());
+      const cameraRight = new THREE.Vector3().setFromMatrixColumn(graph.camera().matrixWorld, 0);
+      const middle = toScreen(centre);
+      const edge = toScreen(centre.clone().addScaledVector(cameraRight, size / 2));
+      return 2 * Math.hypot(edge.x - middle.x, edge.y - middle.y);
+    },
+    starLook: (id) => {
+      const sprite = sprites.get(id);
+      if (!sprite) return null;
+      const look = sprite.name === SUN_LOOK ? "sun" : "starlight";
+      return { look, colour: `#${sprite.material.color.getHexString()}`, opacity: sprite.material.opacity };
+    },
     orbitTarget: () => {
       const { x, y, z } = (graph.controls() as OrbitControls).target;
       return { starId: orbitStarId(), x, y, z };
+    },
+    loosePointsInScene: () => {
+      let count = 0;
+      graph.scene().traverse((object) => {
+        if (object instanceof THREE.Points) count += object.geometry.getAttribute("position").count;
+      });
+      return count;
     },
   };
 }

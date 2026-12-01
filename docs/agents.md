@@ -14,8 +14,8 @@ What the config files and README do not say. Commands and scripts live in README
 
 ## Where things live
 
-- Colours: `src/view/colours.ts` for meaning and folder colours, `src/view/star-kind-style.ts` for star kinds. docs/COLOURS.md maps each one and is updated with every colour change.
-- Star kinds: the code reader decides a star's kind in `src/code-reader/star-kind.ts`; the view decides its look in `STAR_KIND_STYLE`.
+- Colours: `src/view/colours.ts` for the starlight, direction and space colours, `src/view/star-kind-style.ts` for star kinds' size and brightness, `src/view/starlight.ts` for how a star is drawn, `src/view/sun.ts` for how the sun is drawn. docs/COLOURS.md maps each one and is updated with every colour change.
+- Star kinds: the code reader decides a star's kind in `src/code-reader/star-kind.ts`; the view decides its size and brightness in `STAR_KIND_STYLE` and draws it with `starlightMaker`.
 - `readGalaxy` in `src/code-reader/index.ts` is the code reader's only entry point; it returns a `ReadResult` (galaxy, choose-subfolder or no-code).
 - The server serves only the files in `VIEW_FILES` (`src/server.ts`): `index.html` and the esbuild bundle `main.js`. New view modules join the bundle; a new served file joins `VIEW_FILES`.
 
