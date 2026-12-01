@@ -264,6 +264,11 @@ function drawGalaxy(
     fitToWindow();
     if (star) flyTo(star);
     document.body.dataset.selectedStar = star?.id ?? "";
+    forgetHoveredName();
+  }
+
+  function forgetHoveredName(): void {
+    graph.enablePointerInteraction(false).enablePointerInteraction(true);
   }
 
   /** The selected star's planets: its directly connected own files, without neighbour galaxies or hidden test stars. */
