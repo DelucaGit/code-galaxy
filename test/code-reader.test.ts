@@ -1068,6 +1068,85 @@ describe("code reader journeys", () => {
   });
 });
 
+describe("code reader trail lost", () => {
+  const journeyOf = (galaxy: Galaxy, name: string) => galaxy.behaviours.find((behaviour) => behaviour.name === name)?.journey;
+
+  it("ends a call into a package with a final step to that package's neighbour galaxy, never following it further", async () => {
+    const root = project({
+      "src/notes.ts": [
+        'import { format } from "date-fns";',
+        'import * as lodash from "lodash";',
+        'import { log } from "./log";',
+        "export function stamp(note: string) {",
+        "  const day = format(new Date(), \"d\");",
+        "  log(day);",
+        "  return lodash.trim(note);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/log.ts": "export function log(text: string) { console.log(text); }\n",
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { stamp } from "./notes";\nit("stamps a note", () => stamp("hi"));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "stamp")).toEqual([
+      { from: "src/notes.ts", to: "pkg:date-fns", function: "format", line: 5 },
+      { from: "src/notes.ts", to: "src/log.ts", function: "log", line: 6 },
+      { from: "src/notes.ts", to: "pkg:lodash", function: "trim", line: 7 },
+    ]);
+  });
+
+  it("stops with a plain-language reason wherever a call can't be resolved to one function, instead of guessing", async () => {
+    const root = project({
+      "src/shapes.ts": [
+        "export interface Shape { area(): number }",
+        'import { size } from "./size";',
+        "export class Square implements Shape { area() { return size(); } }",
+        "export class Circle implements Shape { area() { return 3; } }",
+        "",
+      ].join("\n"),
+      "src/size.ts": "export function size() { return 2; }\n",
+      "src/save.ts": "export function save(note: string) { return note; }\n",
+      "src/handle.ts": [
+        'import debounce from "lodash.debounce";',
+        'import { save } from "./save";',
+        'import type { Shape } from "./shapes";',
+        "const handlers: Record<string, (note: string) => string> = { save };",
+        "export function handle(kind: string, shape: Shape, done: () => void) {",
+        "  debounce(save, 100);",
+        "  handlers[kind]!(\"hi\");",
+        "  shape.area();",
+        "  done();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/handle.test.ts": 'import { it } from "vitest";\nimport { handle } from "./handle";\nimport { Square } from "./shapes";\nit("handles", () => handle("save", new Square(), () => {}));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const onlyKnownWhenRunning = "which one runs is only known when the code runs.";
+    expect(journeyOf(galaxy, "handle")).toEqual([
+      { from: "src/handle.ts", to: "pkg:lodash.debounce", function: "debounce", line: 6, trailLost: "save is handed to lodash.debounce, which calls it later." },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "handlers[kind]", line: 7, trailLost: `The function is picked from data: ${onlyKnownWhenRunning}` },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "Shape.area", line: 8, trailLost: `This method can have several versions: ${onlyKnownWhenRunning}` },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "done", line: 9, trailLost: `The function is handed in from elsewhere: ${onlyKnownWhenRunning}` },
+    ]);
+  });
+
+  it("never turns calls into the language's own functions into stops", async () => {
+    const root = project({
+      "src/notes.ts": 'export function tidy(notes: string[]) {\n  console.log(notes.length);\n  return notes.map((note) => note.trim()).join(",");\n}\n',
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { tidy } from "./notes";\nit("tidies notes", () => tidy([" a "]));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "tidy")).toEqual([]);
+  });
+});
+
 function byName<T extends { name: string }>(items: T[]): T[] {
   return [...items].sort((a, b) => a.name.localeCompare(b.name));
 }

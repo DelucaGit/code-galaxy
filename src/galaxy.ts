@@ -37,6 +37,7 @@ export type Step = {
   to: string;
   function: string;
   line: number;
+  trailLost?: string;
 };
 
 export type Behaviour = {

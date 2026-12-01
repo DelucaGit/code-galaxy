@@ -880,6 +880,73 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
+  it("shows why the trail is lost next to the pulse when stepping onto a stop", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const pickedFromData = "The function is picked from data: which one runs is only known when the code runs.";
+    const handedToReact = "add is handed to react, which calls it later.";
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/lib/math.ts", function: "handlers[kind]", line: 2, trailLost: pickedFromData },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8, trailLost: handedToReact },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    const trailLost = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyTrailLost());
+
+    expect(await trailLost(), "a step the code reader could follow is no stop").toBeNull();
+    expect(await page.isHidden(".journey-trail-lost")).toBe(true);
+
+    await page.keyboard.press("ArrowRight");
+    expect(await trailLost()).toBe(pickedFromData);
+    await expect.poll(() => page.isVisible(".journey-trail-lost"), { message: "the reason is shown" }).toBe(true);
+    expect(await page.textContent(".journey-trail-lost")).toBe(pickedFromData);
+    expect(await page.textContent(".journey-pulse-label")).toBe("handlers[kind]");
+    await page.waitForTimeout(800);
+    const pulse = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyPulseOnScreen()))!;
+    const reasonBox = (await page.locator(".journey-trail-lost").boundingBox())!;
+    const nearestPointOfReason = {
+      x: Math.min(Math.max(pulse.x, reasonBox.x), reasonBox.x + reasonBox.width),
+      y: Math.min(Math.max(pulse.y, reasonBox.y), reasonBox.y + reasonBox.height),
+    };
+    expect(Math.hypot(nearestPointOfReason.x - pulse.x, nearestPointOfReason.y - pulse.y), "the reason sits next to the pulse").toBeLessThan(80);
+
+    await page.keyboard.press("ArrowRight");
+    expect(await trailLost()).toBe(handedToReact);
+    await expect.poll(() => page.textContent(".journey-trail-lost")).toBe(handedToReact);
+
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    expect(await trailLost()).toBeNull();
+    expect(await page.isHidden(".journey-trail-lost"), "the reason leaves when stepping off the stop").toBe(true);
+
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
+    expect(await trailLost()).toBeNull();
+    expect(await page.isHidden(".journey-trail-lost"), "the reason leaves with the journey").toBe(true);
+    expect(errors).toEqual([]);
+  }, 90_000);
+
   it("draws a sun even when it is the only star", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const loneSun = await serveGalaxy(
