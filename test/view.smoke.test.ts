@@ -147,9 +147,10 @@ describe("galaxy view (smoke)", () => {
       "Entry point: a larger white star",
       "Test star: a smaller white star",
       "Neighbour galaxy: faint white stars at the outskirts",
-      "Gold planet: a file the selected star uses",
-      "Blue planet: a file that uses the selected star",
-      "Half gold, half blue planet: both (an import cycle)",
+      "Planet: a white star orbiting the selected star, on a white line",
+      "Gold pulses: data flowing in from a file the selected star uses",
+      "Blue pulses: data flowing out to a file that uses the selected star",
+      "Gold and blue pulses: both ways (an import cycle)",
       "Lit-up code lines: gold for import lines, blue for used exports",
     ]);
     // Each swatch is in the exact colour the view draws: the same constants, compared as the browser computes them.
@@ -167,6 +168,7 @@ describe("galaxy view (smoke)", () => {
       }, colours);
     const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
     const expectedSwatches = [
+      [STARLIGHT_COLOUR],
       [STARLIGHT_COLOUR],
       [STARLIGHT_COLOUR],
       [STARLIGHT_COLOUR],
@@ -332,12 +334,25 @@ describe("galaxy view (smoke)", () => {
     await clickStar("src/components/Button.tsx");
     await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
-    // Planets: math.ts is used and uses Button.tsx back (an import cycle: one planet in both colours), main.ts uses it.
-    // The neighbour galaxy react is never a planet.
     expect(await planets()).toEqual([
-      { id: "src/lib/math.ts", colour: "gold and blue" },
-      { id: "src/main.ts", colour: "blue" },
+      { id: "src/lib/math.ts", direction: "both" },
+      { id: "src/main.ts", direction: "used-by" },
     ]);
+    const planetLook = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLook(id), id);
+    expect(await planetLook("src/main.ts")).toEqual({
+      planet: STARLIGHT_COLOUR,
+      tag: STARLIGHT_COLOUR,
+      lines: [{ line: STARLIGHT_COLOUR, pulses: DIRECTION_COLOURS["used-by"] }],
+    });
+    expect(await planetLook("src/lib/math.ts")).toEqual({
+      planet: STARLIGHT_COLOUR,
+      tag: STARLIGHT_COLOUR,
+      lines: [
+        { line: STARLIGHT_COLOUR, pulses: DIRECTION_COLOURS.uses },
+        { line: STARLIGHT_COLOUR, pulses: DIRECTION_COLOURS["used-by"] },
+      ],
+    });
     // The code view: a "path · kind" header and the whole file, one line element per line with its line number.
     const codeLines = codeView.locator(".code-line");
     expect(await codeView.locator(".code-header").textContent()).toContain("src/components/Button.tsx · star");
@@ -412,10 +427,6 @@ describe("galaxy view (smoke)", () => {
         } | null;
       };
     };
-    /**
-     * The pixels in a small square around a point: the brightest red and blue, and how many bright pixels are gold
-     * and how many blue. Counting pixels (not just the brightest one) keeps passing particles from deciding it.
-     */
     const coloursAround = async (point: ScreenPoint, size: number) => {
       const half = Math.floor(size / 2);
       const clip = { x: point.x - half, y: point.y - half, width: size, height: size };
@@ -430,18 +441,19 @@ describe("galaxy view (smoke)", () => {
         let brightestBlue = 0;
         let gold = 0;
         let blue = 0;
+        let white = 0;
         for (let i = 0; i < pixels.length; i += 4) {
           const [r, b] = [pixels[i]!, pixels[i + 2]!];
           brightestRed = Math.max(brightestRed, r);
           brightestBlue = Math.max(brightestBlue, b);
           if (Math.max(r, b) < 150) continue;
-          if (r > b) gold++;
-          else blue++;
+          if (r - b > 50) gold++;
+          else if (b - r > 50) blue++;
+          else white++;
         }
-        return { brightestRed, brightestBlue, gold, blue };
+        return { brightestRed, brightestBlue, gold, blue, white };
       }, (await page.screenshot({ clip })).toString("base64"));
     };
-    /** Planets keep orbiting, so keep sampling until `isSo` holds for the sample. */
     const sampleUntil = async (
       pointOf: () => Promise<ScreenPoint | null>,
       size: number,
@@ -461,30 +473,25 @@ describe("galaxy view (smoke)", () => {
     // Only planets: the selected star's connections to the far stars keep the faint look they have with nothing
     // selected (no gold or blue, no particles), so nothing points at the far stars.
     expect([await connectionLook(0), await connectionLook(1), await connectionLook(4)]).toEqual(unselectedLooks);
-    // The pulses on the planets' lines move the way the data travels: from the file imported from to the file that
-    // imports it. Outward to the blue planet main.ts, and on each line of the import cycle math.ts its own way:
-    // inward on the gold one, outward on the blue one.
     const pulsesStartAt = (id: string) =>
       page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLinePulsesStartAt(id), id);
-    expect(await pulsesStartAt("src/main.ts")).toEqual([{ colour: "blue", startsAt: "star" }]);
+    expect(await pulsesStartAt("src/main.ts")).toEqual([{ pulses: "blue", startsAt: "star" }]);
     expect(await pulsesStartAt("src/lib/math.ts")).toEqual([
-      { colour: "gold", startsAt: "planet" },
-      { colour: "blue", startsAt: "star" },
+      { pulses: "gold", startsAt: "planet" },
+      { pulses: "blue", startsAt: "star" },
     ]);
-    // The planet math.ts: a gold line and a blue line from the selected star, bent apart, and a sphere that is half
-    // gold and half blue.
-    const planetLine = async (colour: "gold" | "blue") =>
+    const planetLine = async (pulses: "gold" | "blue") =>
       (await page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLineMidpointsOnScreen(id), "src/lib/math.ts"))
-        .find((line) => line.colour === colour)?.point ?? null;
+        .find((line) => line.pulses === pulses)?.point ?? null;
     const [goldLine, blueLine] = [(await planetLine("gold"))!, (await planetLine("blue"))!];
     expect(Math.hypot(goldLine.x - blueLine.x, goldLine.y - blueLine.y)).toBeGreaterThan(8);
-    await sampleUntil(() => planetLine("gold"), 7, isGold, "the gold line to math.ts");
-    await sampleUntil(() => planetLine("blue"), 7, isBlue, "the blue line to math.ts");
+    await sampleUntil(() => planetLine("gold"), 7, isGold, "gold pulses on a line to math.ts");
+    await sampleUntil(() => planetLine("blue"), 7, isBlue, "blue pulses on a line to math.ts");
     await sampleUntil(
       () => planetOnScreen("src/lib/math.ts"),
       12,
-      (sample) => sample.gold >= 15 && sample.blue >= 15,
-      "a gold and blue planet math.ts",
+      (sample) => sample.white >= 30 && sample.white > 3 * (sample.gold + sample.blue),
+      "a white planet math.ts",
     );
 
     // Hovering the line to a planet shows the data flow of the connection, both ways for an import cycle, as text,
@@ -541,8 +548,8 @@ describe("galaxy view (smoke)", () => {
     await expect.poll(() => codeLines.nth(1).textContent(), slow).toContain("export const add");
     expect(await codeLines.count()).toBe(3);
     expect(await planets()).toEqual([
-      { id: "src/components/Button.tsx", colour: "gold and blue" },
-      { id: "src/lib/math.test.ts", colour: "blue" },
+      { id: "src/components/Button.tsx", direction: "both" },
+      { id: "src/lib/math.test.ts", direction: "used-by" },
     ]);
 
     // Test stars are planets only while "Show test stars" is on.
@@ -560,7 +567,7 @@ describe("galaxy view (smoke)", () => {
     await showTestStars.focus();
     await page.keyboard.press("Space");
     expect(await showTestStars.isChecked()).toBe(false);
-    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", colour: "gold and blue" }]);
+    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", direction: "both" }]);
     await expect.poll(highlightedCodeLines, slow).toEqual([]);
     await page.getByLabel("Show test stars").check();
     expect((await planets()).map((planet) => planet.id)).toContain("src/lib/math.test.ts");
@@ -577,7 +584,7 @@ describe("galaxy view (smoke)", () => {
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     await expect.poll(() => codeLines.count(), slow).toBe(83);
     // The pulses on its line move inward, from the gold planet Button.tsx to main.ts.
-    expect(await pulsesStartAt("src/components/Button.tsx")).toEqual([{ colour: "gold", startsAt: "planet" }]);
+    expect(await pulsesStartAt("src/components/Button.tsx")).toEqual([{ pulses: "gold", startsAt: "planet" }]);
     const importLine = codeLines.nth(80);
     const isInView = async () => {
       const line = (await importLine.boundingBox())!;

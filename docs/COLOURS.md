@@ -4,7 +4,7 @@ What each colour in the galaxy view means and where it is defined. The on-screen
 
 **Update this document whenever a colour or its meaning changes.** The values may still change with the colour theme (#17).
 
-Every star shines white: a bright core, a soft glow and a few short light rays. A star's colour means nothing; kinds of star differ only in size and brightness, and colour is kept for direction (gold and blue).
+Every star shines white: a bright core, a soft glow and a few short light rays. A star's colour means nothing; kinds of star differ only in size and brightness, and colour is kept for direction (gold and blue). Planets and their lines are white too; only the pulses on a planet's line and the code view's lit-up lines carry a direction colour.
 
 | Colour | Meaning | Defined in |
 | --- | --- | --- |
@@ -12,8 +12,9 @@ Every star shines white: a bright core, a soft glow and a few short light rays. 
 | White, larger | Entry point | `src/view/star-kind-style.ts`, `STAR_KIND_STYLE["entry-point"].size` |
 | White, smaller | Test star | `src/view/star-kind-style.ts`, `STAR_KIND_STYLE["test-star"].size` |
 | White, faint, at the outskirts | Neighbour galaxy | `src/view/star-kind-style.ts`, `STAR_KIND_STYLE["neighbour-galaxy"].opacityWhenNothingSelected` |
-| Gold `#ffcf7a` | Planet, its line and the pulses on it for a file the selected star uses | `src/view/colours.ts`, `DIRECTION_COLOURS.uses` |
-| Blue `#7ab8ff` | Planet, its line and the pulses on it for a file that uses the selected star | `src/view/colours.ts`, `DIRECTION_COLOURS["used-by"]` |
-| Half gold, half blue | Planet for a file connected both ways (an import cycle) | `DIRECTION_COLOURS` in `src/view/colours.ts`, drawn by `buildSolarSystem` in `src/view/solar-system.ts` |
+| White `#ffffff` | Planet, its name tag and its line from the selected star. It means nothing beyond "a connected file" | `src/view/colours.ts`, `STARLIGHT_COLOUR`; drawn by `buildSolarSystem` in `src/view/solar-system.ts` |
+| Gold `#ffcf7a` | Pulses on a planet's line, flowing in from a file the selected star uses | `src/view/colours.ts`, `DIRECTION_COLOURS.uses` |
+| Blue `#7ab8ff` | Pulses on a planet's line, flowing out to a file that uses the selected star | `src/view/colours.ts`, `DIRECTION_COLOURS["used-by"]` |
+| Gold and blue pulses | A planet connected both ways (an import cycle): two white lines, bent apart, one with gold pulses and one with blue | `DIRECTION_COLOURS` in `src/view/colours.ts`, drawn by `buildSolarSystem` in `src/view/solar-system.ts` |
 | Gold / blue lit-up lines | Code view: gold for import lines, blue for used exports | CSS vars `--uses` / `--used-by`, set from `DIRECTION_COLOURS` by `setColourVariables` in `src/view/legend.ts`; styled in `src/view/index.html` |
 | Prism token colours | Syntax highlighting in the code view only; no meaning beyond the code's grammar | `src/view/index.html`, the `.token` rules |

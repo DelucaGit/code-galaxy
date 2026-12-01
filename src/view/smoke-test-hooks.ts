@@ -23,31 +23,27 @@
 /** A point in page pixels, as the graph library's graph2ScreenCoords returns it. */
 export type ScreenPoint = { x: number; y: number };
 
-export type PlanetColour = "gold" | "blue" | "gold and blue";
+export type PlanetDirection = "uses" | "used-by" | "both";
+
+export type PulseColour = "gold" | "blue";
+
+export type PlanetLook = { planet: string; tag: string; lines: Array<{ line: string; pulses: string }> };
 
 export interface SmokeTestHooks {
   /** Where a star is on screen, or null when no star has that id. */
   starOnScreen(id: string): ScreenPoint | null;
-  /**
-   * The planets of the open solar system: each planet's star id and colour ("gold" uses, "blue" used by,
-   * "gold and blue" for an import cycle). Empty when no star is selected.
-   */
-  planets(): Array<{ id: string; colour: PlanetColour }>;
+  planets(): Array<{ id: string; direction: PlanetDirection }>;
+  planetLook(id: string): PlanetLook | null;
   /** Where a planet of the open solar system (by its star id) is on screen, or null when there is no such planet. */
   planetOnScreen(id: string): ScreenPoint | null;
   /** Where the middle of the (first) line from the selected star to a planet (by its star id) is on screen, or null. */
   planetLineMidpointOnScreen(id: string): ScreenPoint | null;
-  /** Where the middle of each line from the selected star to a planet is on screen, with its colour; empty for no such planet. */
-  planetLineMidpointsOnScreen(id: string): Array<{ colour: "gold" | "blue"; point: ScreenPoint }>;
+  planetLineMidpointsOnScreen(id: string): Array<{ pulses: PulseColour; point: ScreenPoint }>;
   /** Where the middle of a connection (by its index in the graph data) is on screen, along its curve when it is bent. */
   connectionMidpointOnScreen(index: number): ScreenPoint;
   /** How the graph draws a connection (by its index in the graph data): its line colour and how many particles run on it. */
   connectionLook(index: number): { colour: string; particles: number };
-  /**
-   * The lines from the selected star to a planet (by its star id), each with its colour and the end its pulses start
-   * at: "planet" when the data flows into the selected star, "star" when it flows out to the planet. Empty for no such planet.
-   */
-  planetLinePulsesStartAt(id: string): Array<{ colour: "gold" | "blue"; startsAt: "star" | "planet" }>;
+  planetLinePulsesStartAt(id: string): Array<{ pulses: PulseColour; startsAt: "star" | "planet" }>;
   /** The lines (1-based) lit up in the code view, in order, each with its tone; empty when none are. */
   highlightedCodeLines(): Array<{ line: number; tone: "uses" | "used-by" }>;
   /** Each star's position in the 3D layout, by star id. */

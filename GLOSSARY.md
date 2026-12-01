@@ -26,6 +26,6 @@ _Avoid_: root, start file
 
 **Solar system**: The selected star together with its planets orbiting it. Shown when a star is clicked.
 
-**Planet**: A star shown orbiting the selected star because it is directly connected to it: a file the selected star uses (gold) or a file that uses it (blue). A file connected both ways (an import cycle) is one planet in both colours. Only the codebase's own files, never neighbour galaxies.
+**Planet**: A star shown orbiting the selected star because it is directly connected to it: a file the selected star uses or a file that uses it. Planets and their lines are white; the pulses on a planet's line show the data's direction by colour and movement: gold flowing in from a file the selected star uses, blue flowing out to a file that uses it. A file connected both ways (an import cycle) is one planet with two lines, one with gold pulses and one with blue. Only the codebase's own files, never neighbour galaxies.
 
 **Code view**: The selected star's source code, shown read-only beside the galaxy. It is where you see what is inside a file.

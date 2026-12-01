@@ -5,8 +5,7 @@ type LegendEntry = {
   text: string;
   /** The swatch's colours, the same values the view draws with. */
   colours: string[];
-  /** How the swatch looks: separate dots, one dot split in two halves (an import cycle's planet), or lines. */
-  shape: "dots" | "split" | "lines";
+  shape: "dots" | "lines";
   opacity?: number;
 };
 
@@ -22,9 +21,10 @@ const LEGEND_ENTRIES: LegendEntry[] = [
     shape: "dots",
     opacity: STAR_KIND_STYLE["neighbour-galaxy"].opacityWhenNothingSelected,
   },
-  { text: "Gold planet: a file the selected star uses", colours: [uses], shape: "dots" },
-  { text: "Blue planet: a file that uses the selected star", colours: [usedBy], shape: "dots" },
-  { text: "Half gold, half blue planet: both (an import cycle)", colours: [uses, usedBy], shape: "split" },
+  { text: "Planet: a white star orbiting the selected star, on a white line", colours: [STARLIGHT_COLOUR], shape: "dots" },
+  { text: "Gold pulses: data flowing in from a file the selected star uses", colours: [uses], shape: "dots" },
+  { text: "Blue pulses: data flowing out to a file that uses the selected star", colours: [usedBy], shape: "dots" },
+  { text: "Gold and blue pulses: both ways (an import cycle)", colours: [uses, usedBy], shape: "dots" },
   { text: "Lit-up code lines: gold for import lines, blue for used exports", colours: [uses, usedBy], shape: "lines" },
 ];
 
