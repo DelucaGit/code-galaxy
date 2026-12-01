@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import type { Behaviour } from "../galaxy.js";
-import type { JourneySmokeTestHooks, JourneyState } from "./smoke-test-hooks.js";
+import { createJourneyArcs, type JourneyArcs } from "./journey-arcs.js";
+import { createJourneyPulse } from "./journey-pulse.js";
+import { createJourneyStepControls } from "./journey-step-controls.js";
+import { createJourneyStepping, type JourneyStepping } from "./journey-stepping.js";
+import type { JourneySmokeTestHooks, JourneyState, ScreenPoint } from "./smoke-test-hooks.js";
 
 export type JourneyStage = {
   starIds(): string[];
@@ -14,6 +18,8 @@ export type JourneyStage = {
   orbitCentre(): THREE.Vector3;
   viewSize(): { width: number; height: number };
   clearArea(): { left: number; right: number };
+  scene(): THREE.Object3D;
+  toScreen(point: THREE.Vector3): ScreenPoint;
 };
 
 export type JourneyMode = {
@@ -27,7 +33,13 @@ export type JourneyMode = {
   smokeTestHooks(): JourneySmokeTestHooks;
 };
 
-type OpenJourney = { behaviour: Behaviour; lineUp: string[]; targets: Map<string, THREE.Vector3> };
+type OpenJourney = {
+  behaviour: Behaviour;
+  lineUp: string[];
+  targets: Map<string, THREE.Vector3>;
+  stepping: JourneyStepping;
+  arcs: JourneyArcs;
+};
 
 const OPACITY_OF_STARS_OUTSIDE_THE_JOURNEY = 0.08;
 const GLIDE_MS = 250;
@@ -35,6 +47,7 @@ const LARGEST_GAP_PX = 220;
 const ARCH_OVER_WIDTH = 0.12;
 const IN_PLACE_DISTANCE = 0.01;
 const SETTLED_OPACITY_DIFFERENCE = 0.002;
+const KEY_ACTIONS: Record<string, "close" | "next" | "previous"> = { Escape: "close", ArrowRight: "next", ArrowLeft: "previous" };
 
 export function firstVisitOrder(behaviour: Behaviour): string[] {
   const order = [behaviour.star];
@@ -60,6 +73,8 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   element.append(title, closeButton);
   element.hidden = true;
   document.body.dataset.mode = "galaxy";
+  const stepControls = createJourneyStepControls(element, closeButton, { previous: () => moveBy(-1), next: () => moveBy(1) });
+  const pulse = createJourneyPulse(stage.scene(), document.body);
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -68,17 +83,54 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   function open(behaviour: Behaviour): void {
     const lineUp = firstVisitOrder(behaviour).filter((id) => stage.starObject(id));
     const targets = lineUpTargets(lineUp, stage);
-    journey = { behaviour, lineUp, targets };
+    journey?.arcs.remove();
+    const stepping = createJourneyStepping(behaviour.journey);
+    const arcs = createJourneyArcs(behaviour.journey, { scene: stage.scene(), positionOf: positionOfStar, up: cameraUp });
+    journey = { behaviour, lineUp, targets, stepping, arcs };
     for (const id of lineUp) away.add(id);
     opacitiesSettled = false;
     title.textContent = behaviour.name;
     element.hidden = false;
     document.body.dataset.mode = "journey";
+    showCurrentStep();
     notify();
+  }
+
+  function showCurrentStep(): void {
+    if (!journey) return;
+    const { stepping, arcs } = journey;
+    const step = stepping.currentStep();
+    if (!step) {
+      stepControls.showNoSteps();
+      pulse.hide();
+      return;
+    }
+    arcs.setStates(stepping.arcStateOf);
+    stepControls.show({
+      number: stepping.current() + 1,
+      total: stepping.steps.length,
+      hasPrevious: stepping.hasPrevious(),
+      hasNext: stepping.hasNext(),
+    });
+    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function);
+  }
+
+  function moveBy(steps: number): void {
+    if (journey?.stepping.goTo(journey.stepping.current() + steps)) showCurrentStep();
+  }
+
+  function positionOfStar(id: string): THREE.Vector3 {
+    return stage.starObject(id)?.position ?? stage.galaxyPosition(id);
+  }
+
+  function cameraUp(): THREE.Vector3 {
+    return new THREE.Vector3(0, 1, 0).applyQuaternion(stage.camera().quaternion);
   }
 
   function close(): void {
     if (!journey) return;
+    journey.arcs.remove();
+    pulse.hide();
     journey = null;
     opacitiesSettled = false;
     element.hidden = true;
@@ -120,9 +172,16 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   }
 
   function update(elapsedMs: number): void {
+    const settle = 1 - Math.exp(-elapsedMs / GLIDE_MS);
+    moveStars(settle);
+    if (!journey) return;
+    journey.arcs.update(settle);
+    pulse.update(elapsedMs, stage.toScreen);
+  }
+
+  function moveStars(settle: number): void {
     if (away.size === 0 && opacitiesSettled) return;
     const wasInPlace = starsInTheirPlace();
-    const settle = 1 - Math.exp(-elapsedMs / GLIDE_MS);
     glideStars(settle);
     if (!opacitiesSettled) fadeStars(settle);
     if (!wasInPlace && starsInTheirPlace()) notify();
@@ -143,8 +202,11 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     isOpen: () => journey !== null,
     starsInTheirPlace,
     handleKey: (event) => {
-      if (event.key !== "Escape" || !journey) return false;
-      close();
+      if (!journey) return false;
+      const action = KEY_ACTIONS[event.key];
+      if (!action) return false;
+      if (action === "close") close();
+      else moveBy(action === "next" ? 1 : -1);
       return true;
     },
     update,
@@ -160,6 +222,20 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
             return object && object.position.distanceTo(stage.galaxyPosition(id)) >= IN_PLACE_DISTANCE;
           })
           .sort(),
+      journeyStep: () => {
+        const step = journey?.stepping.currentStep();
+        return step ? { number: journey!.stepping.current() + 1, total: journey!.stepping.steps.length, function: step.function } : null;
+      },
+      journeyArcs: () =>
+        (journey?.arcs.arcs ?? []).map((arc) => ({
+          state: arc.state,
+          opacity: arc.opacity(),
+          middleOnScreen: stage.toScreen(arc.curve().getPoint(0.5)),
+        })),
+      journeyPulseOnScreen: () => {
+        const position = pulse.position();
+        return position && stage.toScreen(position);
+      },
     }),
   };
 }

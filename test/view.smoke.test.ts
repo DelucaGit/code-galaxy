@@ -790,6 +790,96 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
+  it("steps through a journey one step at a time, building up the road travelled", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+
+    const currentStep = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep());
+    const arcStates = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs().map((arc) => arc.state));
+    const expectStep = async (number: number, functionName: string, states: string[]) => {
+      expect(await currentStep()).toEqual({ number, total: 3, function: functionName });
+      expect(await page.textContent("#journey .journey-counter")).toBe(`Step ${number} of 3`);
+      expect(await arcStates()).toEqual(states);
+      await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse carries the function's name" }).toBe(functionName);
+    };
+
+    await expectStep(1, "add", ["current", "hinted", "hidden"]);
+    await page.waitForTimeout(1500);
+    expect((await currentStep())?.number, "nothing plays by itself").toBe(1);
+
+    await page.keyboard.press("ArrowRight");
+    await expectStep(2, "Button", ["travelled", "current", "hinted"]);
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            (globalThis as unknown as SmokeTestHooks).journeyArcs().map((arc) => Math.round(arc.opacity * 100) / 100),
+          ),
+        { message: "a travelled step stays faint, the current one is bright, the next is hinted", timeout: 10_000 },
+      )
+      .toSatisfy((opacities: number[]) => opacities[1]! > 0.8 && opacities[0]! > opacities[2]! && opacities[2]! > 0 && opacities[0]! < 0.5);
+
+    const pulse = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyPulseOnScreen()))!;
+    const labelBox = (await page.locator(".journey-pulse-label").boundingBox())!;
+    const labelCentre = { x: labelBox.x + labelBox.width / 2, y: labelBox.y + labelBox.height / 2 };
+    expect(Math.hypot(labelCentre.x - pulse.x, labelCentre.y - pulse.y), "the function name sits next to the pulse").toBeLessThan(80);
+
+    await page.click("#journey-next");
+    await expectStep(3, "useState", ["travelled", "travelled", "current"]);
+    expect(await page.isDisabled("#journey-next"), "there is no step after the last").toBe(true);
+    await page.keyboard.press("ArrowRight");
+    expect((await currentStep())?.number).toBe(3);
+
+    const arcs = await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs());
+    const journeySteps = [
+      ["src/components/Button.tsx", "src/lib/math.ts"],
+      ["src/lib/math.ts", "src/components/Button.tsx"],
+      ["src/components/Button.tsx", "pkg:react"],
+    ];
+    for (const [index, [from, to]] of journeySteps.entries()) {
+      const ends = await Promise.all([from!, to!].map((id) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id)!, id)));
+      expect(arcs[index]!.middleOnScreen.y, `the call ${from} -> ${to} arcs above the line of stars`).toBeLessThan(Math.min(ends[0]!.y, ends[1]!.y) - 10);
+    }
+
+    await page.keyboard.press("ArrowLeft");
+    await expectStep(2, "Button", ["travelled", "current", "hinted"]);
+    await page.click("#journey-previous");
+    await expectStep(1, "add", ["current", "hinted", "hidden"]);
+    expect(await page.isDisabled("#journey-previous"), "there is no step before the first").toBe(true);
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
+    expect(await page.isHidden(".journey-pulse-label"), "the pulse's name leaves with the journey").toBe(true);
+    expect(errors).toEqual([]);
+  }, 90_000);
+
   it("draws a sun even when it is the only star", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const loneSun = await serveGalaxy(

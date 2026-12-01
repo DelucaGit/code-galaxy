@@ -255,6 +255,8 @@ function drawGalaxy(
     },
     viewSize: () => ({ width: graph.width(), height: graph.height() }),
     clearArea: () => journeyArea(side.getBoundingClientRect().right, graph.width()),
+    scene: () => graph.scene(),
+    toScreen: (point) => graph.graph2ScreenCoords(point.x, point.y, point.z),
   });
   journeyMode.onChange(() => graph.enableNodeDrag(journeyMode.starsInTheirPlace()));
   const startJourney = (behaviour: Behaviour) => {

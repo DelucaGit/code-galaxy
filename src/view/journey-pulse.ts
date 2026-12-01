@@ -1,0 +1,53 @@
+import * as THREE from "three";
+import { STARLIGHT_COLOUR } from "./colours.js";
+import type { ScreenPoint } from "./smoke-test-hooks.js";
+
+const PULSE_TRAVEL_MS = 700;
+const PULSE_RADIUS = 1.6;
+
+export type JourneyPulse = {
+  travelAlong(curve: () => THREE.Curve<THREE.Vector3>, functionName: string): void;
+  update(elapsedMs: number, toScreen: (point: THREE.Vector3) => ScreenPoint): void;
+  position(): THREE.Vector3 | null;
+  hide(): void;
+};
+
+export function createJourneyPulse(scene: THREE.Object3D, labelParent: HTMLElement): JourneyPulse {
+  const pulse = new THREE.Mesh(new THREE.SphereGeometry(PULSE_RADIUS, 16, 16), new THREE.MeshBasicMaterial({ color: STARLIGHT_COLOUR }));
+  pulse.visible = false;
+  scene.add(pulse);
+  const label = document.createElement("div");
+  label.className = "journey-pulse-label";
+  label.hidden = true;
+  labelParent.append(label);
+  let curve: (() => THREE.Curve<THREE.Vector3>) | null = null;
+  let travelled = 0;
+
+  return {
+    travelAlong: (nextCurve, functionName) => {
+      curve = nextCurve;
+      travelled = 0;
+      label.textContent = functionName;
+    },
+    update: (elapsedMs, toScreen) => {
+      if (!curve) return;
+      travelled = Math.min(1, travelled + elapsedMs / PULSE_TRAVEL_MS);
+      pulse.position.copy(curve().getPoint(easeOut(travelled)));
+      pulse.visible = true;
+      const onScreen = toScreen(pulse.position);
+      label.style.left = `${onScreen.x}px`;
+      label.style.top = `${onScreen.y}px`;
+      label.hidden = false;
+    },
+    position: () => (curve && pulse.visible ? pulse.position.clone() : null),
+    hide: () => {
+      curve = null;
+      pulse.visible = false;
+      label.hidden = true;
+    },
+  };
+}
+
+function easeOut(progress: number): number {
+  return 1 - (1 - progress) ** 3;
+}
