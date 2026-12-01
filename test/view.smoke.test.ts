@@ -4,7 +4,7 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
+import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 import { createFixtureProject } from "./fixture.js";
 
@@ -199,6 +199,21 @@ describe("galaxy view (smoke)", () => {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
       }, name);
     expect([await cssVar("--uses"), await cssVar("--used-by")]).toEqual([uses, usedBy]);
+    expect(await cssVar("--bg"), "the page around the galaxy is space black").toBe(SPACE_COLOUR);
+    const emptySpace = { x: (page.viewportSize()?.width ?? 1280) - 3, y: 300, width: 1, height: 1 };
+    const emptySpacePixel = await page.evaluate(async (png) => {
+      const browser = globalThis as unknown as {
+        createImageBitmap: (blob: Blob) => Promise<unknown>;
+        OffscreenCanvas: new (width: number, height: number) => {
+          getContext: (kind: "2d") => { drawImage: (image: unknown, x: number, y: number) => void; getImageData: (x: number, y: number, width: number, height: number) => { data: Uint8ClampedArray } } | null;
+        };
+      };
+      const image = await browser.createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const context = new browser.OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, (await page.screenshot({ clip: emptySpace })).toString("base64"));
+    expect(emptySpacePixel, "empty space in the galaxy is pure black").toEqual([0, 0, 0]);
     // It can be collapsed and opened again.
     const legendToggle = legend.getByRole("button", { name: "Colours" });
     expect(await legendToggle.getAttribute("aria-expanded")).toBe("true");

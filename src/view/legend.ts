@@ -1,4 +1,4 @@
-import { DIRECTION_COLOURS, STARLIGHT_COLOUR, SUN_COLOURS } from "./colours.js";
+import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "./colours.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
@@ -76,4 +76,5 @@ export function createLegend(element: HTMLElement): void {
 export function setColourVariables(root: HTMLElement): void {
   root.style.setProperty("--uses", uses);
   root.style.setProperty("--used-by", usedBy);
+  root.style.setProperty("--bg", SPACE_COLOUR);
 }

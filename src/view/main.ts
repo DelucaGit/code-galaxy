@@ -4,7 +4,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
-import { DIRECTION_COLOURS } from "./colours.js";
+import { DIRECTION_COLOURS, SPACE_COLOUR } from "./colours.js";
 import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import {
@@ -159,7 +159,7 @@ function drawGalaxy(
   // The library's constructor is not generic, so the star and connection types are set here.
   const graph = new ForceGraph3D(element, { controlType: "orbit" }) as unknown as ForceGraph3DInstance<GraphStar, GraphConnection>;
   graph
-    .backgroundColor("#02030a")
+    .backgroundColor(SPACE_COLOUR)
     .showNavInfo(false)
     // The selected star has its own name tag.
     .nodeLabel((star) => (star.id === selection.star?.id ? "" : textLabel(starName(star))))
