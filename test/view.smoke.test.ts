@@ -4,7 +4,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
+import { BRANCH_PATH_COLOURS, DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 import { createFixtureProject } from "./fixture.js";
 
@@ -170,6 +170,7 @@ describe("galaxy view (smoke)", () => {
       "Blue pulses: data flowing out to a file that uses the selected star",
       "Gold and blue pulses: both ways (an import cycle)",
       "Lit-up code lines: gold for import lines, blue for used exports",
+      "Branch: in a journey, each path of a split has its own colour and a label with its condition",
     ]);
     // Each swatch is in the exact colour the view draws: the same constants, compared as the browser computes them.
     const computed = (colours: string[]) =>
@@ -196,6 +197,7 @@ describe("galaxy view (smoke)", () => {
       [usedBy],
       [uses, usedBy],
       [uses, usedBy],
+      [...BRANCH_PATH_COLOURS],
     ];
     const swatches = [];
     for (let entry = 0; entry < expectedSwatches.length; entry++) {
@@ -877,6 +879,70 @@ describe("galaxy view (smoke)", () => {
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
     expect(await page.isHidden(".journey-pulse-label"), "the pulse's name leaves with the journey").toBe(true);
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("gives each path of a branch its own colour and a label with its condition", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const split = { star: "src/components/Button.tsx", line: 7 };
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 8, branch: { ...split, path: 0, condition: "count > 0" } },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 9, branch: { ...split, path: 1, condition: "else" } },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+
+    const arcs = await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs());
+    expect(arcs.map(({ branch, colour }) => ({ branch, colour }))).toEqual([
+      { branch: { path: 0, condition: "count > 0" }, colour: BRANCH_PATH_COLOURS[0] },
+      { branch: { path: 1, condition: "else" }, colour: BRANCH_PATH_COLOURS[1] },
+      { branch: null, colour: STARLIGHT_COLOUR },
+    ]);
+    const meaningfulColours = [STARLIGHT_COLOUR, ...Object.values(DIRECTION_COLOURS), BRANCH_PATH_COLOURS[0], BRANCH_PATH_COLOURS[1]];
+    expect(new Set(meaningfulColours).size, "the paths differ from each other, from white and from gold and blue").toBe(meaningfulColours.length);
+
+    const labels = page.locator(".journey-branch-label");
+    await expect.poll(() => labels.evaluateAll((elements) => elements.filter((element) => !(element as unknown as { hidden: boolean }).hidden).map((element) => element.textContent))).toEqual(["count > 0", "else"]);
+    const labelColours = await labels.evaluateAll((elements) => elements.map((element) => (globalThis as unknown as BrowserStyle).getComputedStyle(element).color));
+    const computedColour = (colour: string) =>
+      page.evaluate((colour) => {
+        const { document, getComputedStyle } = globalThis as unknown as BrowserStyle;
+        const probe = document.createElement("i");
+        probe.style.color = colour;
+        document.body.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return value;
+      }, colour);
+    expect(labelColours, "each label is in its path's colour").toEqual([await computedColour(BRANCH_PATH_COLOURS[0]), await computedColour(BRANCH_PATH_COLOURS[1])]);
+    const firstLabel = (await labels.first().boundingBox())!;
+    const firstMiddle = arcs[0]!.middleOnScreen;
+    expect(Math.hypot(firstLabel.x + firstLabel.width / 2 - firstMiddle.x, firstLabel.y + firstLabel.height / 2 - firstMiddle.y), "a label sits at its arc").toBeLessThan(80);
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
+    expect(await labels.count(), "the labels leave with the journey").toBe(0);
     expect(errors).toEqual([]);
   }, 90_000);
 
