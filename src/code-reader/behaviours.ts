@@ -8,6 +8,7 @@ import {
   type Symbol as MorphSymbol,
 } from "ts-morph";
 import type { Behaviour, Step } from "../galaxy.js";
+import { stepDataOf } from "./data-flow.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
@@ -126,7 +127,8 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
       const there = called && appStarOf(called.getSourceFile());
       if (!called || there === undefined) continue;
       if (there !== here) {
-        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber() });
+        const data = stepDataOf(called);
+        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber(), ...(data && { data }) });
       }
       if (onTheWay.has(called)) continue;
       onTheWay.add(called);
