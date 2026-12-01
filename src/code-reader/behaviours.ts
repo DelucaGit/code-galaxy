@@ -7,7 +7,8 @@ import {
   type StringLiteral,
   type Symbol as MorphSymbol,
 } from "ts-morph";
-import type { Behaviour, Step } from "../galaxy.js";
+import type { Behaviour, Branch, Step } from "../galaxy.js";
+import { branchOf } from "./branches.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
@@ -119,18 +120,19 @@ function callsOutsideFunctionsIn(file: SourceFile): CallExpression[] {
 function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: string, appStarOf: AppStarOf): Step[] {
   const steps: Step[] = [];
   const onTheWay = new Set<Node>([start]);
-  const walk = (calls: CallExpression[], here: string) => {
+  const walk = (calls: CallExpression[], here: string, branchSoFar?: Branch) => {
     for (const call of calls) {
       if (steps.length >= MAX_JOURNEY_STEPS) break;
       const called = declarationOfCallee(call);
       const there = called && appStarOf(called.getSourceFile());
       if (!called || there === undefined) continue;
+      const branch = branchOf(call, here) ?? branchSoFar;
       if (there !== here) {
-        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber() });
+        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber(), ...(branch && { branch }) });
       }
       if (onTheWay.has(called)) continue;
       onTheWay.add(called);
-      walk(callsIn(called), there);
+      walk(callsIn(called), there, branch);
       onTheWay.delete(called);
     }
   };

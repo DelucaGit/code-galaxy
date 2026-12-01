@@ -1060,10 +1060,62 @@ describe("code reader journeys", () => {
         star: "src/ping.ts",
         tests: ["plays ping pong"],
         journey: [
-          { from: "src/ping.ts", to: "src/pong.ts", function: "pong", line: 7 },
-          { from: "src/pong.ts", to: "src/ping.ts", function: "ping", line: 2 },
+          { from: "src/ping.ts", to: "src/pong.ts", function: "pong", line: 7, branch: { star: "src/ping.ts", line: 7, path: 0, condition: "times > 0" } },
+          { from: "src/pong.ts", to: "src/ping.ts", function: "ping", line: 2, branch: { star: "src/ping.ts", line: 7, path: 0, condition: "times > 0" } },
         ],
       },
+    ]);
+  });
+
+  it("keeps the calls on every path of a branch, each marked with its branch, its path and the condition of that path", async () => {
+    const root = project({
+      "src/route.ts": [
+        'import { create, remove, show } from "./notes";',
+        'import { warn } from "./log";',
+        'import { send } from "./send";',
+        "export function route(action: string, id: number) {",
+        '  if (action === "new") {',
+        "    create();",
+        "  } else {",
+        "    warn(action);",
+        "  }",
+        "  switch (action) {",
+        '    case "delete":',
+        "      remove(id);",
+        "      break;",
+        "    default:",
+        "      show(id);",
+        "  }",
+        "  return id > 0 ? send(id) : warn(action);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/notes.ts": [
+        'import { save } from "./store";',
+        "export function create() { save(); }",
+        "export function remove(id: number) { return id; }",
+        "export function show(id: number) { return id; }",
+        "",
+      ].join("\n"),
+      "src/store.ts": "export function save() { return 1; }\n",
+      "src/log.ts": "export function warn(text: string) { return text; }\n",
+      "src/send.ts": "export function send(id: number) { return id; }\n",
+      "src/route.test.ts": 'import { it } from "vitest";\nimport { route } from "./route";\nit("routes an action", () => route("new", 1));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const ifBranch = { star: "src/route.ts", line: 5 };
+    const switchBranch = { star: "src/route.ts", line: 10 };
+    const conditionalBranch = { star: "src/route.ts", line: 17 };
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "route")?.journey).toEqual([
+      { from: "src/route.ts", to: "src/notes.ts", function: "create", line: 6, branch: { ...ifBranch, path: 0, condition: 'action === "new"' } },
+      { from: "src/notes.ts", to: "src/store.ts", function: "save", line: 2, branch: { ...ifBranch, path: 0, condition: 'action === "new"' } },
+      { from: "src/route.ts", to: "src/log.ts", function: "warn", line: 8, branch: { ...ifBranch, path: 1, condition: "else" } },
+      { from: "src/route.ts", to: "src/notes.ts", function: "remove", line: 12, branch: { ...switchBranch, path: 0, condition: 'action === "delete"' } },
+      { from: "src/route.ts", to: "src/notes.ts", function: "show", line: 15, branch: { ...switchBranch, path: 1, condition: "default" } },
+      { from: "src/route.ts", to: "src/send.ts", function: "send", line: 17, branch: { ...conditionalBranch, path: 0, condition: "id > 0" } },
+      { from: "src/route.ts", to: "src/log.ts", function: "warn", line: 17, branch: { ...conditionalBranch, path: 1, condition: "else" } },
     ]);
   });
 });

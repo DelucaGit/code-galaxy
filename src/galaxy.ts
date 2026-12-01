@@ -32,11 +32,19 @@ export type Connection = {
   usedExportLines: LineRange[];
 };
 
+export type Branch = {
+  star: string;
+  line: number;
+  path: number;
+  condition: string;
+};
+
 export type Step = {
   from: string;
   to: string;
   function: string;
   line: number;
+  branch?: Branch;
 };
 
 export type Behaviour = {
