@@ -277,10 +277,8 @@ function drawGalaxy(
     const solarSystem = buildSolarSystem(
       selection.planets.map((planet) => ({
         name: nameOf(planet.id),
-        // The data flows from the file imported from to the file that imports it: into the selected star from a
-        // planet it uses (gold), out of it to a planet that uses it (blue).
         lines: directionsOf(planet).map((direction) => ({
-          colour: DIRECTION_COLOURS[direction],
+          pulseColour: DIRECTION_COLOURS[direction],
           pulsesFrom: direction === "uses" ? ("planet" as const) : ("star" as const),
         })),
       })),
@@ -479,7 +477,7 @@ function endId(end: string | GraphStar): string {
   return typeof end === "string" ? end : end.id;
 }
 
-const PLANET_COLOURS = { uses: "gold", "used-by": "blue", both: "gold and blue" } as const;
+const PULSE_COLOURS = { uses: "gold", "used-by": "blue" } as const;
 
 /** A per-connection graph setting's value for one connection: the setting is a value or a function of the connection. */
 function valueOf(setting: unknown, connection: GraphConnection): number {
@@ -509,16 +507,18 @@ function smokeTestHooks(
       return group ? onScreen(group) : null;
     },
     planets: () =>
-      selection.solarSystem
-        ? selection.planets.map((planet) => ({ id: planet.id, colour: PLANET_COLOURS[planet.direction] }))
-        : [],
+      selection.solarSystem ? selection.planets.map((planet) => ({ id: planet.id, direction: planet.direction })) : [],
+    planetLook: (id) => {
+      const index = selection.planets.findIndex((planet) => planet.id === id);
+      return selection.solarSystem && index >= 0 ? selection.solarSystem.look(index) : null;
+    },
     planetOnScreen: (id) => planetPointOnScreen(id, (solarSystem, index) => solarSystem.planetPosition(index)),
     planetLineMidpointOnScreen: (id) => planetPointOnScreen(id, (solarSystem, index) => solarSystem.lineMidpoint(index)),
     planetLineMidpointsOnScreen: (id) => {
       const planet = selection.planets.find((planet) => planet.id === id);
       if (!planet) return [];
       return directionsOf(planet).map((direction, line) => ({
-        colour: direction === "uses" ? "gold" : "blue",
+        pulses: PULSE_COLOURS[direction],
         point: planetPointOnScreen(id, (solarSystem, index) => solarSystem.lineMidpoint(index, line))!,
       }));
     },
@@ -539,7 +539,7 @@ function smokeTestHooks(
       const index = selection.planets.findIndex((planet) => planet.id === id);
       if (!selection.solarSystem || index < 0) return [];
       return directionsOf(selection.planets[index]!).map((direction, line) => ({
-        colour: direction === "uses" ? "gold" : "blue",
+        pulses: PULSE_COLOURS[direction],
         startsAt: selection.solarSystem!.pulsesStartAt(index, line),
       }));
     },
