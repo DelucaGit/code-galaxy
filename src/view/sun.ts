@@ -19,12 +19,19 @@ export function sunMaker(): (size: number) => THREE.Sprite {
     const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
     const sprite = new THREE.Sprite(material);
     sprite.name = SUN_LOOK;
-    sprite.scale.set(size, size, 1);
+    sprite.scale.set(size, size, size);
+    sprite.raycast = () => {};
+    sprite.add(discHitArea());
     sprite.onBeforeRender = () => {
       material.rotation = ((performance.now() / 1000) * Math.PI * 2) / SECONDS_PER_TURN;
     };
     return sprite;
   };
+}
+
+function discHitArea(): THREE.Mesh {
+  const radiusOverSize = DISC_RADIUS / 2;
+  return new THREE.Mesh(new THREE.SphereGeometry(radiusOverSize, 16, 12), new THREE.MeshBasicMaterial({ visible: false }));
 }
 
 function sunCanvas(): HTMLCanvasElement {

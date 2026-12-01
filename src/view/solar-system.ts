@@ -64,6 +64,8 @@ export function connectionsBetween<C extends { from: string; to: string }>(a: st
 export type SolarSystem = {
   /** Added to the star's own 3D object, so it follows the star. */
   group: THREE.Group;
+  /** How far from the star its outermost planet and that planet's name tag reach. */
+  reach: number;
   /** Which planet (index) a ray hits, on its sphere first, otherwise on its line from the star; null for none. */
   planetAt(ray: THREE.Raycaster): number | null;
   /** A planet's position in the scene. */
@@ -88,10 +90,13 @@ const BEND_OF_TWO_LINES = 2.4;
 const BENT_LINE_POINTS = 16;
 const PULSES_PER_LINE = 3;
 const PULSE_SECONDS_END_TO_END = 2.5;
+const PLANET_RADIUS = 1.6;
+const TAG_HEIGHT_OVER_PLANET = 3;
 
 export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLine[] }>, starRadius: number): SolarSystem {
   const group = new THREE.Group();
   const meshes: THREE.Mesh[] = [];
+  const tags: THREE.Sprite[] = [];
   const lines: Array<THREE.Line<THREE.BufferGeometry>> = [];
   /** Per line: its planet (index) and how it bends (0: straight, 1 or -1: to either side). */
   const lineInfo: Array<{ planet: number; bend: number; midpoint: THREE.Vector3; pulsesFrom: PulseStart; pulses: THREE.Mesh[] }> = [];
@@ -113,7 +118,7 @@ export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLin
   planets.forEach((planet, index) => {
     const orbit = orbits[index % orbitCount]!;
     const twoLines = planet.lines.length > 1;
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 16), new THREE.MeshBasicMaterial({ color: STARLIGHT_COLOUR }));
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(PLANET_RADIUS, 16, 16), new THREE.MeshBasicMaterial({ color: STARLIGHT_COLOUR }));
     mesh.userData = {
       radius: orbit.radius,
       tilt: orbit.tilt,
@@ -122,8 +127,9 @@ export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLin
     };
     const tag = textSprite(planet.name, STARLIGHT_COLOUR, 26);
     tag.scale.multiplyScalar(0.6);
-    tag.position.set(0, 3, 0);
+    tag.position.set(0, TAG_HEIGHT_OVER_PLANET, 0);
     mesh.add(tag);
+    tags.push(tag);
     group.add(mesh);
     meshes.push(mesh);
 
@@ -152,8 +158,10 @@ export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLin
   const side = new THREE.Vector3();
   const control = new THREE.Vector3();
   const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(), control, new THREE.Vector3());
+  const outerOrbit = orbits[orbits.length - 1]!;
   const solarSystem: SolarSystem = {
     group,
+    reach: outerOrbit.radius + TAG_HEIGHT_OVER_PLANET + PLANET_RADIUS,
     planetAt(ray) {
       const planetHit = ray.intersectObjects(meshes, false)[0];
       if (planetHit) return meshes.indexOf(planetHit.object as THREE.Mesh);
@@ -183,7 +191,6 @@ export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLin
         for (const lineIndex of linesOf[index]!) {
           const info = lineInfo[lineIndex]!;
           const positions = lines[lineIndex]!.geometry.attributes.position!;
-          // A straight line is the curve with its control point in the middle.
           control.copy(mesh.position).multiplyScalar(0.5);
           if (info.bend !== 0) control.addScaledVector(side, BEND_OF_TWO_LINES * info.bend);
           curve.v2.copy(mesh.position);
@@ -193,7 +200,6 @@ export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLin
             curve.getPoints(BENT_LINE_POINTS).forEach((point, i) => positions.setXYZ(i, point.x, point.y, point.z));
           }
           curve.getPoint(0.5, info.midpoint);
-          // Pulses go from the star (0) to the planet (1), or the other way, evenly spaced.
           info.pulses.forEach((pulse, i) => {
             const along = (seconds / PULSE_SECONDS_END_TO_END + i / PULSES_PER_LINE) % 1;
             curve.getPoint(info.pulsesFrom === "star" ? along : 1 - along, pulse.position);
@@ -209,7 +215,7 @@ export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLin
     look(index) {
       return {
         planet: hexColourOf(meshes[index]!.material),
-        tag: STARLIGHT_COLOUR,
+        tag: textColourOf(tags[index]!),
         lines: linesOf[index]!.map((lineIndex) => ({
           line: hexColourOf(lines[lineIndex]!.material),
           pulses: hexColourOf(lineInfo[lineIndex]!.pulses[0]!.material),
@@ -258,5 +264,10 @@ export function textSprite(text: string, colour: string, px = 28): THREE.Sprite 
   const height = 4;
   sprite.scale.set((height * width) / canvas.height, height, 1);
   sprite.renderOrder = 10;
+  sprite.userData.textColour = String(context.fillStyle);
   return sprite;
+}
+
+function textColourOf(tag: THREE.Sprite): string {
+  return String(tag.userData.textColour);
 }

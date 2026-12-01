@@ -3,7 +3,6 @@ import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
   text: string;
-  /** The swatch's colours, the same values the view draws with. */
   colours: string[];
   shape: "dots" | "lines";
   opacity?: number;

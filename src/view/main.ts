@@ -30,9 +30,12 @@ type GraphConnection = {
   dataFlow: string[];
 };
 const BLOOM = 0.9;
+const BLOOM_WHILE_READING_CODE = 0.25;
+const OPACITY_OF_UNINVOLVED_STARS_WHILE_READING_CODE = 0.08;
 /** Galaxies this big are drawn without bloom, which costs too many frames per second (measured in #16). */
 const LARGE_GALAXY = { stars: 600, connections: 3000 };
 const SUN_SIZE_OVER_LARGEST_STAR = 3.5;
+const MIN_FLY_IN_DISTANCE = 75;
 
 /** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
 function withAlpha(hex: string, alpha: number): string {
@@ -148,7 +151,8 @@ function drawGalaxy(
     );
   const orbitStar = () => selection.star ?? sun;
   const starlightSize = (star: GraphStar) => (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
-  const sunSize = SUN_SIZE_OVER_LARGEST_STAR * Math.max(0, ...stars.filter((star) => star !== sun).map(starlightSize));
+  const largestOtherStarlight = stars.reduce((largest, star) => (star === sun ? largest : Math.max(largest, starlightSize(star))), 0);
+  const sunSize = sun ? Math.max(starlightSize(sun), SUN_SIZE_OVER_LARGEST_STAR * largestOtherStarlight) : 0;
   /** Until when the library's camera flight runs (zoom-to-fit, fly-in); the orbit centre does not follow meanwhile. */
   let cameraFlightUntil = 0;
   let draggingStar = false;
@@ -254,13 +258,12 @@ function drawGalaxy(
     } else {
       codeView.hide();
     }
-    // The rest of the galaxy dims and the glow is toned down, so the text is readable.
     for (const shown of stars) {
       const sprite = sprites.get(shown.id);
       if (!sprite) continue;
-      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? 0.08 : STAR_KIND_STYLE[shown.kind].opacityWhenNothingSelected;
+      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? OPACITY_OF_UNINVOLVED_STARS_WHILE_READING_CODE : STAR_KIND_STYLE[shown.kind].opacityWhenNothingSelected;
     }
-    if (bloom) bloom.strength = star ? 0.25 : BLOOM;
+    if (bloom) bloom.strength = star ? BLOOM_WHILE_READING_CODE : BLOOM;
     fitToWindow();
     if (star) flyTo(star);
     document.body.dataset.selectedStar = star?.id ?? "";
@@ -306,7 +309,7 @@ function drawGalaxy(
   }
 
   function flyTo(star: GraphStar): void {
-    const distance = 75;
+    const distance = Math.max(MIN_FLY_IN_DISTANCE, distanceToFit((graph.camera() as THREE.PerspectiveCamera).fov, graph.width() / graph.height(), selection.solarSystem?.reach ?? 0));
     const ratio = 1 + distance / Math.hypot(star.x || 1, star.y || 1, star.z || 1);
     cameraFlightUntil = performance.now() + 1100;
     graph.cameraPosition({ x: (star.x ?? 0) * ratio, y: (star.y ?? 0) * ratio, z: (star.z ?? 0) * ratio }, star as { x: number; y: number; z: number }, 1100);
@@ -414,6 +417,12 @@ function zoomToFitAround(graph: ForceGraph3DInstance<GraphStar, GraphConnection>
   }
   const position = centre.clone().addScaledVector(forward, -distance);
   graph.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: centre.x, y: centre.y, z: centre.z }, ms);
+}
+
+function distanceToFit(fov: number, aspect: number, radius: number): number {
+  const verticalHalfFov = THREE.MathUtils.degToRad(fov / 2);
+  const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * aspect);
+  return radius / Math.sin(Math.min(verticalHalfFov, horizontalHalfFov));
 }
 
 function arrangeGalaxy(
@@ -551,6 +560,16 @@ function smokeTestHooks(
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
+    starSizeOnScreen: (id) => {
+      const group = groups.get(id);
+      const size = sizes.get(id);
+      if (!group || size === undefined) return null;
+      const centre = group.getWorldPosition(new THREE.Vector3());
+      const cameraRight = new THREE.Vector3().setFromMatrixColumn(graph.camera().matrixWorld, 0);
+      const middle = toScreen(centre);
+      const edge = toScreen(centre.clone().addScaledVector(cameraRight, size / 2));
+      return 2 * Math.hypot(edge.x - middle.x, edge.y - middle.y);
+    },
     starLook: (id) => {
       const sprite = sprites.get(id);
       if (!sprite) return null;

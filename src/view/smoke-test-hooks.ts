@@ -50,6 +50,8 @@ export interface SmokeTestHooks {
   starPositions(): Record<string, [number, number, number]>;
   /** A star's drawn size in the 3D layout, or null when no star has that id. */
   starSize(id: string): number | null;
+  /** A star's drawn size across on screen, in page pixels, or null when no star has that id. */
+  starSizeOnScreen(id: string): number | null;
   starLook(id: string): { look: "starlight" | "sun"; colour: string; opacity: number } | null;
   /**
    * The point the camera orbits around (the orbit controls' target) and the id of the star it follows: the selected
