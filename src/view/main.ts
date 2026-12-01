@@ -4,7 +4,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
-import { DIRECTION_COLOURS, folderColour } from "./colours.js";
+import { DIRECTION_COLOURS } from "./colours.js";
 import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import {
@@ -19,6 +19,7 @@ import {
   type SolarSystemPlanet,
 } from "./solar-system.js";
 import { installSmokeTestHooks, type SmokeTestHooks } from "./smoke-test-hooks.js";
+import { starlightMaker } from "./starlight.js";
 
 type GraphStar = Star & { x?: number; y?: number; z?: number };
 /** The library replaces source and target ids with the star objects once the layout starts. */
@@ -118,8 +119,7 @@ function drawGalaxy(
   galaxy: Galaxy,
   isVisible: (star: Star) => boolean,
 ): { graph: ForceGraph3DInstance<GraphStar, GraphConnection>; refreshSolarSystem: () => void } {
-  const colourOf = folderColours(galaxy.stars);
-  const glow = glowTexture();
+  const makeStarlight = starlightMaker();
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
   const starsById = new Map(stars.map((star) => [star.id, star]));
   const connections: GraphConnection[] = galaxy.connections.map((c) => ({ source: c.from, target: c.to, dataFlow: c.dataFlow }));
@@ -155,17 +155,8 @@ function drawGalaxy(
     // The selected star has its own name tag.
     .nodeLabel((star) => (star.id === selection.star?.id ? "" : textLabel(starName(star))))
     .nodeThreeObject((star) => {
-      const material = new THREE.SpriteMaterial({
-        map: glow,
-        color: STAR_KIND_STYLE[star.kind].colour ?? colourOf(star),
-        opacity: STAR_KIND_STYLE[star.kind].opacity,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const sprite = new THREE.Sprite(material);
       const size = (2 + Math.min(6, connectionCounts.get(star.id) ?? 0)) * 1.3 * STAR_KIND_STYLE[star.kind].size;
-      sprite.scale.set(size, size, 1);
+      const sprite = makeStarlight(star.kind, size);
       const group = new THREE.Group();
       group.add(sprite);
       sprites.set(star.id, sprite);
@@ -194,7 +185,7 @@ function drawGalaxy(
       else graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      installSmokeTestHooks(smokeTestHooks(graph, groups, sizes, selection, codeView, () => orbitStar()?.id ?? null));
+      installSmokeTestHooks(smokeTestHooks(graph, groups, sprites, sizes, selection, codeView, () => orbitStar()?.id ?? null));
     })
     // A dragged star stays under the pointer: the orbit centre catches up with it once it is let go.
     .onNodeDrag(() => (draggingStar = true))
@@ -263,7 +254,7 @@ function drawGalaxy(
     for (const shown of stars) {
       const sprite = sprites.get(shown.id);
       if (!sprite) continue;
-      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? 0.08 : STAR_KIND_STYLE[shown.kind].opacity;
+      sprite.material.opacity = star && !selection.isInvolved(shown.id) ? 0.08 : STAR_KIND_STYLE[shown.kind].opacityWhenNothingSelected;
     }
     if (bloom) bloom.strength = star ? 0.25 : BLOOM;
     fitToWindow();
@@ -449,27 +440,6 @@ function nameOf(id: string): string {
   return id.startsWith(NEIGHBOUR_GALAXY_PREFIX) ? id.slice(NEIGHBOUR_GALAXY_PREFIX.length) : fileName(id);
 }
 
-/** One colour per folder, by the folder's place in the sorted list of folders. */
-function folderColours(stars: Star[]): (star: Star) => string {
-  const folders = [...new Set(stars.map((star) => star.folder))].sort();
-  return (star) => folderColour(folders.indexOf(star.folder));
-}
-
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext("2d")!;
-  const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, "rgba(255,255,255,1)");
-  gradient.addColorStop(0.2, "rgba(255,255,255,0.8)");
-  gradient.addColorStop(0.5, "rgba(255,255,255,0.15)");
-  gradient.addColorStop(1, "rgba(255,255,255,0)");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, size, size);
-  return new THREE.CanvasTexture(canvas);
-}
-
 function starrySky(): THREE.Points {
   const positions = new Float32Array(3000 * 3);
   for (let i = 0; i < positions.length; i++) positions[i] = (Math.random() - 0.5) * 6000;
@@ -520,6 +490,7 @@ function valueOf(setting: unknown, connection: GraphConnection): number {
 function smokeTestHooks(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
   groups: Map<string, THREE.Group>,
+  sprites: Map<string, THREE.Sprite>,
   sizes: Map<string, number>,
   selection: StarSelection,
   codeView: CodeView,
@@ -575,6 +546,10 @@ function smokeTestHooks(
     highlightedCodeLines: () => codeView.highlightedLines(),
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
+    starLook: (id) => {
+      const material = sprites.get(id)?.material;
+      return material ? { colour: `#${material.color.getHexString()}`, opacity: material.opacity } : null;
+    },
     orbitTarget: () => {
       const { x, y, z } = (graph.controls() as OrbitControls).target;
       return { starId: orbitStarId(), x, y, z };

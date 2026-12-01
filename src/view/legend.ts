@@ -1,4 +1,4 @@
-import { DIRECTION_COLOURS, FOLDER_PALETTE } from "./colours.js";
+import { DIRECTION_COLOURS, STARLIGHT_COLOUR } from "./colours.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
@@ -11,22 +11,16 @@ type LegendEntry = {
 };
 
 const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
-const neighbourGalaxy = STAR_KIND_STYLE["neighbour-galaxy"];
 
-/** Every colour the view uses with meaning. When one changes, update docs/COLOURS.md too. */
 const LEGEND_ENTRIES: LegendEntry[] = [
+  { text: "Star: a file, shining white", colours: [STARLIGHT_COLOUR], shape: "dots" },
+  { text: "Entry point: a larger white star", colours: [STARLIGHT_COLOUR], shape: "dots" },
+  { text: "Test star: a smaller white star", colours: [STARLIGHT_COLOUR], shape: "dots" },
   {
-    text: "Folder colour: stars in the same folder share a colour; it only groups files",
-    colours: [...FOLDER_PALETTE],
+    text: "Neighbour galaxy: faint white stars at the outskirts",
+    colours: [STARLIGHT_COLOUR],
     shape: "dots",
-  },
-  { text: "Entry point: larger, warm yellow", colours: [STAR_KIND_STYLE["entry-point"].colour!], shape: "dots" },
-  { text: "Test star: smaller, grey-blue", colours: [STAR_KIND_STYLE["test-star"].colour!], shape: "dots" },
-  {
-    text: "Neighbour galaxy: violet and faint, at the outskirts",
-    colours: [neighbourGalaxy.colour!],
-    shape: "dots",
-    opacity: neighbourGalaxy.opacity,
+    opacity: STAR_KIND_STYLE["neighbour-galaxy"].opacityWhenNothingSelected,
   },
   { text: "Gold planet: a file the selected star uses", colours: [uses], shape: "dots" },
   { text: "Blue planet: a file that uses the selected star", colours: [usedBy], shape: "dots" },

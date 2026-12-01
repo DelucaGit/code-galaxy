@@ -4,9 +4,8 @@ import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, FOLDER_PALETTE } from "../src/view/colours.js";
+import { DIRECTION_COLOURS, STARLIGHT_COLOUR } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
-import { STAR_KIND_STYLE } from "../src/view/star-kind-style.js";
 import { createFixtureProject } from "./fixture.js";
 
 /** The few browser style calls the legend checks need (this project typechecks without the DOM lib). */
@@ -144,10 +143,10 @@ describe("galaxy view (smoke)", () => {
     const legend = page.locator("#legend");
     const legendEntries = legend.locator(".legend-entry");
     expect(await legendEntries.allTextContents()).toEqual([
-      "Folder colour: stars in the same folder share a colour; it only groups files",
-      "Entry point: larger, warm yellow",
-      "Test star: smaller, grey-blue",
-      "Neighbour galaxy: violet and faint, at the outskirts",
+      "Star: a file, shining white",
+      "Entry point: a larger white star",
+      "Test star: a smaller white star",
+      "Neighbour galaxy: faint white stars at the outskirts",
       "Gold planet: a file the selected star uses",
       "Blue planet: a file that uses the selected star",
       "Half gold, half blue planet: both (an import cycle)",
@@ -168,10 +167,10 @@ describe("galaxy view (smoke)", () => {
       }, colours);
     const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
     const expectedSwatches = [
-      [...FOLDER_PALETTE],
-      [STAR_KIND_STYLE["entry-point"].colour!],
-      [STAR_KIND_STYLE["test-star"].colour!],
-      [STAR_KIND_STYLE["neighbour-galaxy"].colour!],
+      [STARLIGHT_COLOUR],
+      [STARLIGHT_COLOUR],
+      [STARLIGHT_COLOUR],
+      [STARLIGHT_COLOUR],
       [uses],
       [usedBy],
       [uses, usedBy],
@@ -229,6 +228,16 @@ describe("galaxy view (smoke)", () => {
     // A star grows with its number of connections: Button.tsx has 4, math.ts 3 (both are plain stars).
     const starSize = (id: string) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starSize(id), id);
     expect(await starSize("src/components/Button.tsx")).toBeGreaterThan((await starSize("src/lib/math.ts"))!);
+
+    // Every star shines white; test stars are smaller and neighbour galaxies fainter (math.test.ts and react both have 1 connection).
+    const starLook = (id: string) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starLook(id), id);
+    const looks = Object.fromEntries(
+      await Promise.all(smallGalaxy.stars.map(async (star) => [star.id, await starLook(star.id)] as const)),
+    );
+    for (const look of Object.values(looks)) expect(look?.colour).toBe("#ffffff");
+    expect(await starSize("src/lib/math.test.ts")).toBeLessThan((await starSize("pkg:react"))!);
+    expect(looks["pkg:react"]!.opacity).toBeLessThan(looks["src/lib/math.ts"]!.opacity);
+    expect(looks["src/lib/math.test.ts"]!.opacity).toBe(looks["src/lib/math.ts"]!.opacity);
 
     const midpoint = await page.evaluate(() =>
       (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(1),

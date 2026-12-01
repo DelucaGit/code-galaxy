@@ -54,6 +54,7 @@ export interface SmokeTestHooks {
   starPositions(): Record<string, [number, number, number]>;
   /** A star's drawn size in the 3D layout, or null when no star has that id. */
   starSize(id: string): number | null;
+  starLook(id: string): { colour: string; opacity: number } | null;
   /**
    * The point the camera orbits around (the orbit controls' target) and the id of the star it follows: the selected
    * star, else the main entry point; null when it follows none (no entry point and nothing selected).
