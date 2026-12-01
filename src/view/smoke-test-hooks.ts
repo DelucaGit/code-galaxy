@@ -29,7 +29,14 @@ export type PulseColour = "gold" | "blue";
 
 export type PlanetLook = { planet: string; tag: string; lines: Array<{ line: string; pulses: string }> };
 
-export interface SmokeTestHooks {
+export type JourneyState = { behaviour: string; lineUp: string[]; settled: boolean };
+
+export interface JourneySmokeTestHooks {
+  journey(): JourneyState | null;
+  starsAwayFromTheirPlace(): string[];
+}
+
+export interface SmokeTestHooks extends JourneySmokeTestHooks {
   /** Where a star is on screen, or null when no star has that id. */
   starOnScreen(id: string): ScreenPoint | null;
   planets(): Array<{ id: string; direction: PlanetDirection }>;

@@ -1,16 +1,16 @@
 import type { Behaviour } from "../galaxy.js";
 
-export function createBehaviourList(element: HTMLElement, behaviours: Behaviour[]): void {
+export function createBehaviourList(element: HTMLElement, behaviours: Behaviour[], onPick: (behaviour: Behaviour) => void): void {
   element.hidden = behaviours.length === 0;
   const heading = document.createElement("h2");
   heading.textContent = "Behaviours";
   const list = document.createElement("ul");
   list.className = "behaviour-list";
-  for (const behaviour of behaviours) list.append(behaviourItem(behaviour));
+  for (const behaviour of behaviours) list.append(behaviourItem(behaviour, onPick));
   element.append(heading, list);
 }
 
-function behaviourItem(behaviour: Behaviour): HTMLLIElement {
+function behaviourItem(behaviour: Behaviour, onPick: (behaviour: Behaviour) => void): HTMLLIElement {
   const item = document.createElement("li");
   item.className = "behaviour";
   item.dataset.star = behaviour.star;
@@ -26,7 +26,12 @@ function behaviourItem(behaviour: Behaviour): HTMLLIElement {
   const tests = document.createElement("span");
   tests.className = "behaviour-tests";
   tests.textContent = behaviour.tests.map((test) => `"${test}"`).join(", ");
-  item.append(title, tests);
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "behaviour-pick";
+  pick.append(title, tests);
+  pick.addEventListener("click", () => onPick(behaviour));
+  item.append(pick);
   return item;
 }
 
