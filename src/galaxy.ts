@@ -37,6 +37,7 @@ export type Step = {
   to: string;
   function: string;
   line: number;
+  repeated?: true;
 };
 
 export type Behaviour = {

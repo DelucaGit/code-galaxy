@@ -1066,6 +1066,47 @@ describe("code reader journeys", () => {
       },
     ]);
   });
+
+  it("shows a call inside a loop once, marked as repeated", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save, load, list } from "./store";',
+        "export function handle(notes: string[]) {",
+        "  for (let i = 0; i < notes.length; i++) save(notes[i]);",
+        "  let left = 3;",
+        "  while (left-- > 0) { save(notes[left]); }",
+        "  do { load(); } while (left++ < 2);",
+        "  for (const note of list()) save(note);",
+        "  for (const key in notes) load();",
+        "  notes.map((note) => save(note));",
+        "  notes.forEach(function (note) { save(note); });",
+        "  load();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/store.ts": [
+        "export function save(note: string) { return note; }",
+        "export function load() { return 1; }",
+        "export function list() { return []; }",
+        "",
+      ].join("\n"),
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle([]));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toEqual([
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 3, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 5, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "load", line: 6, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "list", line: 7 },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 7, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "load", line: 8, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 9, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 10, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "load", line: 11 },
+    ]);
+  });
 });
 
 function byName<T extends { name: string }>(items: T[]): T[] {
