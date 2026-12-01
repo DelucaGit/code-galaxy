@@ -873,7 +873,81 @@ describe("code reader behaviours", () => {
     ]);
   });
 
-  it("finds no behaviours in a codebase without tests", async () => {
+  it("makes one behaviour per entry point when the codebase has no tests, following the code that runs when it loads", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", bin: { tool: "src/cli.ts" } }),
+      "src/cli.ts": [
+        'import { saveNote } from "./notes";',
+        'import { log } from "./log";',
+        "function run(text: string) {",
+        "  saveNote(text);",
+        "}",
+        'run("hi");',
+        'log("done");',
+        "",
+      ].join("\n"),
+      "src/notes.ts": 'import { log } from "./log";\nexport function saveNote(text: string) { log(text); }\n',
+      "src/log.ts": "export function log(text: string) { console.log(text); }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([
+      {
+        name: "src/cli.ts",
+        star: "src/cli.ts",
+        tests: [],
+        journey: [
+          { from: "src/cli.ts", to: "src/notes.ts", function: "saveNote", line: 4 },
+          { from: "src/notes.ts", to: "src/log.ts", function: "log", line: 2 },
+          { from: "src/cli.ts", to: "src/log.ts", function: "log", line: 7 },
+        ],
+      },
+    ]);
+  });
+
+  it("follows the functions an entry point exports when nothing runs as it loads, as for a framework page", async () => {
+    const root = project({
+      "app/notes/route.ts": [
+        'import { loadNotes, saveNote } from "../../src/notes";',
+        "export function GET() { return loadNotes(); }",
+        'export const POST = () => saveNote("hi");',
+        "",
+      ].join("\n"),
+      "app/page.tsx": "export default function Page() { return null; }\n",
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport function loadNotes() { return []; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([
+      {
+        name: "app/notes/route.ts",
+        star: "app/notes/route.ts",
+        tests: [],
+        journey: [
+          { from: "app/notes/route.ts", to: "src/notes.ts", function: "loadNotes", line: 2 },
+          { from: "app/notes/route.ts", to: "src/notes.ts", function: "saveNote", line: 3 },
+        ],
+      },
+      { name: "app/page.tsx", star: "app/page.tsx", tests: [], journey: [] },
+    ]);
+  });
+
+  it("lets the tests decide the behaviours when there are tests, even with entry points", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "src/main.ts" }),
+      "src/main.ts": 'import { saveNote } from "./notes";\nsaveNote("hi");\n',
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { saveNote } from "./notes";\nit("saves a note", () => saveNote("hi"));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([{ name: "saveNote", star: "src/notes.ts", tests: ["saves a note"], journey: [] }]);
+  });
+
+  it("finds no behaviours in a codebase without tests or entry points", async () => {
     const root = project({
       "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
       "src/main.ts": 'import { saveNote } from "./notes";\nsaveNote("hi");\n',
