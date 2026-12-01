@@ -19,7 +19,7 @@ _Avoid_: edge, link
 
 **Run order**: The order in which things happen while the app runs. Read from the code, not recorded from a run, so it is the likely order; a journey shows it.
 
-**Behaviour**: Something the app does, picked from a list to see its journey. Taken from a test (named after the test), or from an entry point when the codebase has no tests.
+**Behaviour**: Something the app does, picked from a list to see its journey. It is one function of the app's own code that the tests use, named after the function and described by the names of the tests that use it. When the codebase has no tests, the entry points are the behaviours.
 
 **Journey**: The path a behaviour takes through the stars, in run order. Its stars leave the galaxy and line up so the order can be followed by eye; the rest of the galaxy fades. Where the code reader cannot follow a call (a function handed to a library, a function picked from data), the journey shows a clear stop instead of guessing.
 _Avoid_: trace, path, flow

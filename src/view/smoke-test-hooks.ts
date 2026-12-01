@@ -59,7 +59,7 @@ export interface SmokeTestHooks {
    */
   orbitTarget(): { starId: string | null; x: number; y: number; z: number };
   loosePointsInScene(): number;
-  listedBehaviours(): Array<{ name: string; tests: string }>;
+  listedBehaviours(): Array<{ name: string; steps: string; tests: string }>;
 }
 
 export function installSmokeTestHooks(hooks: SmokeTestHooks): void {

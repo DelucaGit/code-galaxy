@@ -14,20 +14,31 @@ function behaviourItem(behaviour: Behaviour): HTMLLIElement {
   const item = document.createElement("li");
   item.className = "behaviour";
   item.dataset.star = behaviour.star;
+  const title = document.createElement("span");
+  title.className = "behaviour-title";
   const name = document.createElement("span");
   name.className = "behaviour-name";
   name.textContent = behaviour.name;
+  const steps = document.createElement("span");
+  steps.className = "behaviour-steps";
+  steps.textContent = stepCount(behaviour.journey.length);
+  title.append(name, steps);
   const tests = document.createElement("span");
   tests.className = "behaviour-tests";
   tests.textContent = behaviour.tests.map((test) => `"${test}"`).join(", ");
-  item.append(name, tests);
+  item.append(title, tests);
   return item;
 }
 
-export function listedBehaviours(element: HTMLElement): Array<{ name: string; tests: string }> {
+function stepCount(steps: number): string {
+  return steps === 1 ? "1 step" : `${steps} steps`;
+}
+
+export function listedBehaviours(element: HTMLElement): Array<{ name: string; steps: string; tests: string }> {
   if (element.hidden) return [];
   return [...element.querySelectorAll(".behaviour")].map((item) => ({
     name: item.querySelector(".behaviour-name")?.textContent ?? "",
+    steps: item.querySelector(".behaviour-steps")?.textContent ?? "",
     tests: item.querySelector(".behaviour-tests")?.textContent ?? "",
   }));
 }

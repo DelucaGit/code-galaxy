@@ -7,12 +7,14 @@ import {
   type StringLiteral,
   type Symbol as MorphSymbol,
 } from "ts-morph";
-import type { Behaviour } from "../galaxy.js";
+import type { Behaviour, Step } from "../galaxy.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
 const TEST_SUPPORT_FOLDER = /(^|\/)(tests?|__tests__|__mocks__|mocks|__fixtures__|fixtures)\//;
 const TEST_SUPPORT_FILE = /\.(mocks?|fixtures?)\.[^/]+$/;
+
+const MAX_JOURNEY_STEPS = 1000;
 
 export function isTestSupport(starId: string): boolean {
   return TEST_SUPPORT_FOLDER.test(starId) || TEST_SUPPORT_FILE.test(starId);
@@ -20,26 +22,30 @@ export function isTestSupport(starId: string): boolean {
 
 type TestCase = { name: string; body: Node };
 
-type CalledFunction = { name: string; star: string };
+type CalledFunction = { name: string; star: string; declaration: Node };
 
-export function behavioursFoundThroughTests(
-  testStars: SourceFile[],
-  appStarOf: (file: SourceFile) => string | undefined,
-): Behaviour[] {
+type AppStarOf = (file: SourceFile) => string | undefined;
+
+export function behavioursFoundThroughTests(testStars: SourceFile[], appStarOf: AppStarOf): Behaviour[] {
   const behaviours = new Map<string, Behaviour>();
   for (const testCase of testStars.flatMap(testCasesIn)) {
-    for (const called of appFunctionsCalledBy(testCase, appStarOf)) {
+    for (const called of appFunctionsReachedBy(testCase.body, appStarOf, new Set())) {
       const key = `${called.star}#${called.name}`;
-      const behaviour = behaviours.get(key) ?? { ...called, tests: [] };
+      const behaviour = behaviours.get(key) ?? {
+        name: called.name,
+        star: called.star,
+        tests: [],
+        journey: journeyOf(called, appStarOf),
+      };
       behaviours.set(key, behaviour);
       if (!behaviour.tests.includes(testCase.name)) behaviour.tests.push(testCase.name);
     }
   }
-  return [...behaviours.values()];
+  return [...behaviours.values()].sort((a, b) => b.journey.length - a.journey.length);
 }
 
 function testCasesIn(testStar: SourceFile): TestCase[] {
-  return testStar.getDescendantsOfKind(SyntaxKind.CallExpression).flatMap((call) => {
+  return callsIn(testStar).flatMap((call) => {
     if (!isTestCaseCall(call)) return [];
     const [nameArgument] = call.getArguments();
     const body = call.getArguments().find((argument) => Node.isArrowFunction(argument) || Node.isFunctionExpression(argument));
@@ -62,14 +68,44 @@ function isTestCaseCall(call: CallExpression): boolean {
   return false;
 }
 
-function appFunctionsCalledBy(testCase: TestCase, appStarOf: (file: SourceFile) => string | undefined): CalledFunction[] {
-  return testCase.body.getDescendantsOfKind(SyntaxKind.CallExpression).flatMap((call) => {
+function appFunctionsReachedBy(body: Node, appStarOf: AppStarOf, followedHelpers: Set<Node>): CalledFunction[] {
+  return callsIn(body).flatMap((call) => {
     const declaration = declarationOfCallee(call);
     if (!declaration) return [];
+    if (declaration.getSourceFile() === body.getSourceFile()) {
+      if (followedHelpers.has(declaration)) return [];
+      followedHelpers.add(declaration);
+      return appFunctionsReachedBy(declaration, appStarOf, followedHelpers);
+    }
     const star = appStarOf(declaration.getSourceFile());
     const name = functionNameOf(declaration);
-    return star === undefined || name === undefined ? [] : [{ name, star }];
+    return star === undefined || name === undefined ? [] : [{ name, star, declaration }];
   });
+}
+
+function journeyOf(behaviour: CalledFunction, appStarOf: AppStarOf): Step[] {
+  const steps: Step[] = [];
+  const onTheWay = new Set<Node>();
+  const follow = (declaration: Node, here: string) => {
+    onTheWay.add(declaration);
+    for (const call of callsIn(declaration)) {
+      if (steps.length >= MAX_JOURNEY_STEPS) break;
+      const called = declarationOfCallee(call);
+      const there = called && appStarOf(called.getSourceFile());
+      if (!called || there === undefined) continue;
+      if (there !== here) {
+        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber() });
+      }
+      if (!onTheWay.has(called)) follow(called, there);
+    }
+    onTheWay.delete(declaration);
+  };
+  follow(behaviour.declaration, behaviour.star);
+  return steps;
+}
+
+function callsIn(node: Node): CallExpression[] {
+  return node.getDescendantsOfKind(SyntaxKind.CallExpression);
 }
 
 function declarationOfCallee(call: CallExpression): Node | undefined {

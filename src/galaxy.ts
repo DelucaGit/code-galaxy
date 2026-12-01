@@ -32,10 +32,18 @@ export type Connection = {
   usedExportLines: LineRange[];
 };
 
+export type Step = {
+  from: string;
+  to: string;
+  function: string;
+  line: number;
+};
+
 export type Behaviour = {
   name: string;
   star: string;
   tests: string[];
+  journey: Step[];
 };
 
 export type Galaxy = {

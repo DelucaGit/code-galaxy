@@ -48,8 +48,21 @@ const smallGalaxy: Galaxy = {
     { from: "src/lib/math.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => <b>Element</b>"], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
   ],
   behaviours: [
-    { name: "add", star: "src/lib/math.ts", tests: ["adds two numbers", "adds <b>zero</b>"] },
-    { name: "Button", star: "src/components/Button.tsx", tests: ["draws a button"] },
+    {
+      name: "Button",
+      star: "src/components/Button.tsx",
+      tests: ["draws a button"],
+      journey: [
+        { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 2 },
+        { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 3 },
+      ],
+    },
+    {
+      name: "add",
+      star: "src/lib/math.ts",
+      tests: ["adds two numbers", "adds <b>zero</b>"],
+      journey: [{ from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 3 }],
+    },
   ],
 };
 
@@ -678,7 +691,7 @@ describe("galaxy view (smoke)", () => {
     }
   }, 60_000);
 
-  it("lists the behaviours found through the tests next to the galaxy, each with its tests' names", async (context) => {
+  it("lists the behaviours found through the tests next to the galaxy, largest journey first, each with its steps and its tests' names", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
     onTestFinished(() => page.close());
@@ -687,8 +700,8 @@ describe("galaxy view (smoke)", () => {
 
     expect(await page.isVisible("#behaviours")).toBe(true);
     expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([
-      { name: "add", tests: '"adds two numbers", "adds <b>zero</b>"' },
-      { name: "Button", tests: '"draws a button"' },
+      { name: "Button", steps: "2 steps", tests: '"draws a button"' },
+      { name: "add", steps: "1 step", tests: '"adds two numbers", "adds <b>zero</b>"' },
     ]);
   }, 60_000);
 
@@ -701,6 +714,7 @@ describe("galaxy view (smoke)", () => {
           name: `behaviour${index}`,
           star: "src/lib/math.ts",
           tests: ["does the first thing it should", "does the second thing it should"],
+          journey: [],
         })),
       },
       sourceFiles,

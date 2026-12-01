@@ -834,8 +834,8 @@ describe("code reader behaviours", () => {
     const galaxy = await readGalaxyData(root);
 
     expect(byName(galaxy.behaviours)).toEqual([
-      { name: "loadNotes", star: "src/notes.ts", tests: ["saves two notes", "loads no notes at first"] },
-      { name: "saveNote", star: "src/notes.ts", tests: ["saves a note", "saves two notes"] },
+      { name: "loadNotes", star: "src/notes.ts", tests: ["saves two notes", "loads no notes at first"], journey: [] },
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a note", "saves two notes"], journey: [] },
     ]);
   });
 
@@ -868,8 +868,8 @@ describe("code reader behaviours", () => {
     const galaxy = await readGalaxyData(root);
 
     expect(byName(galaxy.behaviours)).toEqual([
-      { name: "saveNote", star: "src/notes.ts", tests: ["saves a made note"] },
-      { name: "Store.save", star: "src/notes.ts", tests: ["saves a made note"] },
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a made note"], journey: [] },
+      { name: "Store.save", star: "src/notes.ts", tests: ["saves a made note"], journey: [] },
     ]);
   });
 
@@ -882,6 +882,115 @@ describe("code reader behaviours", () => {
     const galaxy = await readGalaxyData(root);
 
     expect(galaxy.behaviours).toEqual([]);
+  });
+
+  it("finds app functions a test reaches through helpers declared in the test file", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
+      "src/notes.test.ts": [
+        'import { it } from "vitest";',
+        'import { saveNote } from "./notes";',
+        "function saveTwice(text: string) { return saveAgain(text) + saveNote(text); }",
+        "const saveAgain = (text: string): string => saveTwice(text) + saveNote(text);",
+        'it("saves a note through a helper", () => {',
+        '  saveTwice("hi");',
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a note through a helper"], journey: [] },
+    ]);
+  });
+});
+
+describe("code reader journeys", () => {
+  it("follows a behaviour's calls through the real code, one step per hop to another star, in the order the calls are written", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { parse } from "./parse";',
+        'import { save } from "./store";',
+        'import { log } from "./log";',
+        "export function handle(text: string) {",
+        "  const note = clean(text);",
+        "  save(note);",
+        "  log(note);",
+        "}",
+        "function clean(text: string) { return parse(text); }",
+        "",
+      ].join("\n"),
+      "src/parse.ts": "export function parse(text: string) { return text.trim(); }\n",
+      "src/store.ts": [
+        'import { log } from "./log";',
+        "export function save(note: string) {",
+        "  write(note);",
+        "  log(note);",
+        "}",
+        "const write = (note: string) => note;",
+        "",
+      ].join("\n"),
+      "src/log.ts": "export function log(note: string) { console.log(note); }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi"));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toEqual([
+      { from: "src/app.ts", to: "src/parse.ts", function: "parse", line: 9 },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 6 },
+      { from: "src/store.ts", to: "src/log.ts", function: "log", line: 4 },
+      { from: "src/app.ts", to: "src/log.ts", function: "log", line: 7 },
+    ]);
+  });
+
+  it("ranks behaviours by their number of steps, largest first", async () => {
+    const root = project({
+      "src/a.ts": 'import { b } from "./b";\nexport function small() { return 1; }\nexport function large() { return b(); }\n',
+      "src/b.ts": 'import { c } from "./c";\nexport function b() { return c(); }\n',
+      "src/c.ts": "export function c() { return 3; }\n",
+      "src/a.test.ts": 'import { it } from "vitest";\nimport { large, small } from "./a";\nit("is small", () => small());\nit("is large", () => large());\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours.map((behaviour) => `${behaviour.name} ${behaviour.journey.length}`)).toEqual(["large 2", "small 0"]);
+  });
+
+  it("never follows calls into test code, mocks or test data, and stops at calls going round in a circle", async () => {
+    const root = project({
+      "src/ping.ts": [
+        'import { pong } from "./pong";',
+        'import { sampleNote } from "./notes.fixture";',
+        'import { fakeNow } from "../test/__mocks__/clock";',
+        "export function ping(times: number): number {",
+        "  sampleNote();",
+        "  fakeNow();",
+        "  return times > 0 ? pong(times - 1) : 0;",
+        "}",
+        "",
+      ].join("\n"),
+      "src/pong.ts": 'import { ping } from "./ping";\nexport function pong(times: number): number { return ping(times); }\n',
+      "src/notes.fixture.ts": 'import { pong } from "./pong";\nexport const sampleNote = () => pong(1);\n',
+      "test/__mocks__/clock.ts": 'import { pong } from "../../src/pong";\nexport function fakeNow() { return pong(0); }\n',
+      "src/ping.test.ts": 'import { it } from "vitest";\nimport { ping } from "./ping";\nit("plays ping pong", () => ping(2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([
+      {
+        name: "ping",
+        star: "src/ping.ts",
+        tests: ["plays ping pong"],
+        journey: [
+          { from: "src/ping.ts", to: "src/pong.ts", function: "pong", line: 7 },
+          { from: "src/pong.ts", to: "src/ping.ts", function: "ping", line: 2 },
+        ],
+      },
+    ]);
   });
 });
 
