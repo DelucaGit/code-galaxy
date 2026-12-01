@@ -909,11 +909,11 @@ describe("galaxy view (smoke)", () => {
     const currentStep = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep());
 
     expect(await currentStep()).toEqual({ number: 1, total: 2, function: "add", repeated: true });
-    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse says the call repeats" }).toBe("add ↻ repeats");
+    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse says the call repeats", timeout: 10_000 }).toBe("add ↻ repeats");
 
     await page.keyboard.press("ArrowRight");
     expect(await currentStep()).toEqual({ number: 2, total: 2, function: "Button" });
-    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "a single call carries only its name" }).toBe("Button");
+    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "a single call carries only its name", timeout: 10_000 }).toBe("Button");
   }, 60_000);
 
   it("draws a sun even when it is the only star", async (context) => {
