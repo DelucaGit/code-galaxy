@@ -11,3 +11,17 @@
 - House rules checked mechanically: `test/repo-rules.test.ts`.
 - `prototype/` (untracked) belongs to the user; leave it exactly as it is.
 - Gotchas, environment, worktrees, TDD reporting and design decisions: docs/agents.md.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for DelucaGit/code-galaxy, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels, each named after its role. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
