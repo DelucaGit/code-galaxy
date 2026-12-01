@@ -37,6 +37,7 @@ export type Step = {
   to: string;
   function: string;
   line: number;
+  foldedCalls?: string[];
 };
 
 export type Behaviour = {
@@ -44,6 +45,7 @@ export type Behaviour = {
   star: string;
   tests: string[];
   journey: Step[];
+  foldedCalls?: string[];
 };
 
 export type Galaxy = {
