@@ -20,12 +20,26 @@
   .star-label { font-size: 12px; color: #c9d1e6; }
   .pulse-label { font-size: 15px; font-weight: 700; color: #fff; background: #000a; padding: 2px 8px; border-radius: 6px; }
   .branch-label { font-size: 12px; font-weight: 600; background: #000c; padding: 1px 6px; border-radius: 4px; }
-  .fork-label { font-size: 12px; color: #8a93ad; }
+  .fork-label { font-size: 12px; color: #8a93ad; white-space: normal; width: 200px; text-align: center; }
+  .number-label { font-size: 11px; font-weight: 700; color: #c9d1e6; background: #000c; border: 1px solid #2a3146; padding: 0 5px; border-radius: 999px; }
+  .number-label.current { color: #000; background: #fff; border-color: #fff; }
+  #steps { display: none; position: fixed; top: 200px; left: 16px; bottom: 120px; width: 280px; overflow-y: auto; padding: 8px 0; border-radius: 8px; background: #0b0e18cc; border: 1px solid #2a3146; }
+  #steps h2 { margin: 0 12px 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #8a93ad; }
+  #steps ol { list-style: none; margin: 0; padding: 0; }
+  #steps li { padding: 4px 12px; cursor: pointer; border-left: 3px solid transparent; line-height: 1.4; }
+  #steps li:hover { background: #151a2a; }
+  #steps li.return { padding-left: 32px; color: #6f7894; font-size: 13px; }
+  #steps li.current { background: #26304d; color: #fff; }
+  #steps .number { color: #8a93ad; display: inline-block; min-width: 22px; }
+  #steps .route { display: block; font-size: 12px; color: #8a93ad; padding-left: 26px; }
+  #steps li.return .route { display: none; }
+  #steps .condition { font-size: 12px; color: #8a93ad; margin: 6px 0 2px; }
 </style>
 </head>
 <body>
 <div id="behaviours"><h2>Behaviours</h2></div>
 <div id="state"></div>
+<div id="steps"><h2>Steps</h2><ol></ol></div>
 <div id="help">Click a behaviour · ← → step · Esc back to the galaxy · [ ] change layout · C change branch colour · drag to orbit</div>
 <div id="switcher"><button id="previous">‹</button><span id="switcher-label"></span><button id="next">›</button></div>
 <script src="main.js"></script>

@@ -8,12 +8,14 @@ import { starlightMaker } from "../starlight.js";
 import { sunMaker } from "../sun.js";
 import { BEHAVIOUR, STARS, type PrototypeStep } from "./journey-data.js";
 
-type Variant = { key: string; name: string; positions: "staircase" | "row"; curves: "straight" | "arcs" };
+type Variant = { key: string; name: string; roadTravelled: boolean; returnArcs: boolean; stepList: boolean; numbers: boolean };
 
 const VARIANTS: Variant[] = [
-  { key: "A", name: "Staircase", positions: "staircase", curves: "straight" },
-  { key: "B", name: "Arcs", positions: "row", curves: "arcs" },
-  { key: "C", name: "Staircase + arcs", positions: "staircase", curves: "arcs" },
+  { key: "A", name: "Road travelled", roadTravelled: true, returnArcs: true, stepList: false, numbers: false },
+  { key: "B", name: "No return arcs", roadTravelled: false, returnArcs: false, stepList: false, numbers: false },
+  { key: "C", name: "Step list", roadTravelled: false, returnArcs: true, stepList: true, numbers: false },
+  { key: "D", name: "Numbered arcs", roadTravelled: false, returnArcs: true, stepList: false, numbers: true },
+  { key: "E", name: "No return arcs + step list", roadTravelled: false, returnArcs: false, stepList: true, numbers: false },
 ];
 
 const BRANCH_COLOURINGS = [
@@ -24,7 +26,8 @@ const BRANCH_COLOURINGS = [
 ];
 
 const ACROSS = 24;
-const DOWN = 22;
+const JOURNEY_LEFT_PX = 450;
+const JOURNEY_RIGHT_PX = 90;
 const JOURNEY_PLANE_Z = 70;
 const GALAXY_RADIUS = 90;
 const CURVE_POINTS = 32;
@@ -58,7 +61,7 @@ const makeStarlight = starlightMaker();
 const makeSun = sunMaker();
 
 const journeyStarIds = firstVisitOrder(BEHAVIOUR.steps);
-const depthOf = callDepths(BEHAVIOUR.steps);
+const matchingCallOf = matchingCalls(BEHAVIOUR.steps);
 
 type StarObject = {
   id: string;
@@ -79,7 +82,7 @@ STARS.forEach((star, index) => {
   stars.set(star.id, { id: star.id, sprite, galaxyPosition, target: galaxyPosition.clone(), fullOpacity: sprite.material.opacity, label });
 });
 
-type StepObject = { step: PrototypeStep; line: THREE.Line; tag?: HTMLElement };
+type StepObject = { step: PrototypeStep; line: THREE.Line; tag?: HTMLElement; number: HTMLElement };
 const stepObjects: StepObject[] = BEHAVIOUR.steps.map((step) => {
   const line = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints(Array.from({ length: CURVE_POINTS + 1 }, () => new THREE.Vector3())),
@@ -88,7 +91,8 @@ const stepObjects: StepObject[] = BEHAVIOUR.steps.map((step) => {
   scene.add(line);
   const firstOfItsPath = step.branch && BEHAVIOUR.steps.find((s) => s.branch?.path === step.branch!.path) === step;
   const tag = firstOfItsPath ? htmlLabel("branch-label", `result.kind === ${step.branch!.condition}`) : undefined;
-  return { step, line, tag };
+  const number = htmlLabel("number-label", String(BEHAVIOUR.steps.indexOf(step) + 1));
+  return { step, line, tag, number };
 });
 
 const forkTag = htmlLabel("fork-label", `splits on ${BEHAVIOUR.forkQuestion} · ${BEHAVIOUR.endedPaths.join(" · ")}`);
@@ -100,6 +104,7 @@ const pulseTag = htmlLabel("pulse-label", "");
 const cameraTarget = { position: new THREE.Vector3(0, 0, 260), lookAt: new THREE.Vector3() };
 
 buildPanel();
+buildStepList();
 buildSwitcher();
 applyBranchColours();
 render();
@@ -129,6 +134,7 @@ addEventListener("resize", () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
+  if (journeyOpen) placeJourneyStars();
 });
 
 addEventListener("keydown", (event) => {
@@ -178,22 +184,27 @@ function switchVariant(delta: number) {
 }
 
 function placeJourneyStars() {
-  const variant = VARIANTS[variantIndex]!;
   const width = (journeyStarIds.length - 1) * ACROSS;
-  const maxDepth = Math.max(...journeyStarIds.map((id) => depthOf.get(id)!));
   journeyStarIds.forEach((id, order) => {
     const x = order * ACROSS - width / 2;
-    const y = variant.positions === "staircase" ? (maxDepth / 2 - depthOf.get(id)!) * DOWN : -((x * x) / (width * width)) * 30 + 10;
+    const y = -((x * x) / (width * width)) * 30 + 10;
     stars.get(id)!.target.set(x, y, JOURNEY_PLANE_Z);
   });
-  cameraTarget.position.set(-width * 0.16, 0, JOURNEY_PLANE_Z + width * 0.62);
-  cameraTarget.lookAt.set(-width * 0.16, 0, JOURNEY_PLANE_Z);
+  fitJourneyBetween(JOURNEY_LEFT_PX, innerWidth - JOURNEY_RIGHT_PX, width);
+}
+
+function fitJourneyBetween(leftPx: number, rightPx: number, width: number) {
+  const pixelsPerUnit = (rightPx - leftPx) / width;
+  const halfHeightPerDistance = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const distance = innerHeight / (2 * halfHeightPerDistance * pixelsPerUnit);
+  const centreX = -width / 2 - (leftPx - innerWidth / 2) / pixelsPerUnit;
+  cameraTarget.position.set(centreX, 0, JOURNEY_PLANE_Z + distance);
+  cameraTarget.lookAt.set(centreX, 0, JOURNEY_PLANE_Z);
 }
 
 function curveOf(step: PrototypeStep): THREE.Curve<THREE.Vector3> {
   const a = stars.get(step.from)!.sprite.position;
   const b = stars.get(step.to)!.sprite.position;
-  if (VARIANTS[variantIndex]!.curves === "straight") return new THREE.LineCurve3(a.clone(), b.clone());
   const earlier = journeyStarIds.indexOf(step.from) < journeyStarIds.indexOf(step.to) ? a : b;
   const later = earlier === a ? b : a;
   const along = later.clone().sub(earlier);
@@ -204,27 +215,49 @@ function curveOf(step: PrototypeStep): THREE.Curve<THREE.Vector3> {
   return new THREE.QuadraticBezierCurve3(a.clone(), control, b.clone());
 }
 
+function drawnStepIndex(index: number): number {
+  const step = BEHAVIOUR.steps[index]!;
+  if (VARIANTS[variantIndex]!.returnArcs || step.direction === "call") return index;
+  return matchingCallOf.get(index) ?? index;
+}
+
+function arcOpacity(index: number): number {
+  if (!journeyOpen) return 0;
+  const variant = VARIANTS[variantIndex]!;
+  const step = BEHAVIOUR.steps[index]!;
+  if (!variant.returnArcs && step.direction === "return" && matchingCallOf.has(index)) return 0;
+  const current = drawnStepIndex(stepIndex) === index;
+  if (current) return 0.95;
+  if (!variant.roadTravelled) return step.branch ? 0.45 : 0.22;
+  if (index < stepIndex) return step.branch ? 0.35 : 0.2;
+  if (index === stepIndex + 1) return 0.07;
+  return 0;
+}
+
 function updateCurves(settle: number) {
-  stepObjects.forEach(({ step, line, tag }, index) => {
-    const points = curveOf(step).getPoints(CURVE_POINTS);
+  const variant = VARIANTS[variantIndex]!;
+  stepObjects.forEach(({ line, tag, number }, index) => {
+    const points = curveOf(BEHAVIOUR.steps[index]!).getPoints(CURVE_POINTS);
     const position = line.geometry.attributes.position as THREE.BufferAttribute;
     points.forEach((p, i) => position.setXYZ(i, p.x, p.y, p.z));
     position.needsUpdate = true;
-    const goal = !journeyOpen ? 0 : index === stepIndex ? 0.95 : step.branch ? 0.45 : 0.22;
+    const goal = arcOpacity(index);
     const material = line.material as THREE.LineBasicMaterial;
     material.opacity += (goal - material.opacity) * settle;
-    if (tag) {
-      placeLabel(tag, points[Math.floor(CURVE_POINTS / 2)]!, journeyOpen, 0);
-    }
+    const middle = points[Math.floor(CURVE_POINTS / 2)]!;
+    if (tag) placeLabel(tag, middle, journeyOpen && goal > 0.1, variant.numbers ? 18 : 0);
+    placeLabel(number, middle, journeyOpen && variant.numbers, 0);
+    number.classList.toggle("current", index === stepIndex);
   });
-  placeLabel(forkTag, stars.get(BEHAVIOUR.forkAt)!.sprite.position, journeyOpen, -40);
+  placeLabel(forkTag, stars.get(BEHAVIOUR.forkAt)!.sprite.position, journeyOpen, 70);
 }
 
 function updatePulse(seconds: number, settle: number) {
   pulseProgress = Math.min(1, pulseProgress + seconds / PULSE_SECONDS);
-  const step = BEHAVIOUR.steps[stepIndex]!;
   const eased = 1 - Math.pow(1 - pulseProgress, 3);
-  const point = curveOf(step).getPoint(eased);
+  const drawn = drawnStepIndex(stepIndex);
+  const travel = drawn === stepIndex ? eased : 1 - eased;
+  const point = curveOf(BEHAVIOUR.steps[drawn]!).getPoint(travel);
   pulse.position.copy(point);
   const pulseMaterial = pulse.material as THREE.MeshBasicMaterial;
   pulseMaterial.opacity += ((journeyOpen ? 1 : 0) - pulseMaterial.opacity) * settle;
@@ -238,6 +271,10 @@ function applyBranchColours() {
     (line.material as THREE.LineBasicMaterial).color.set(colour);
     if (tag) tag.style.color = colour;
   }
+  document.querySelectorAll<HTMLElement>("#steps li").forEach((item, index) => {
+    const branch = BEHAVIOUR.steps[index]!.branch;
+    item.style.borderLeftColor = branch ? colours[branch.path]! : "transparent";
+  });
 }
 
 function render() {
@@ -256,6 +293,28 @@ function render() {
   ]
     .filter(Boolean)
     .join("<br>");
+  renderStepList(variant);
+}
+
+function renderStepList(variant: Variant) {
+  const list = document.querySelector<HTMLElement>("#steps")!;
+  list.style.display = journeyOpen && variant.stepList ? "block" : "none";
+  list.querySelectorAll("li").forEach((item, index) => item.classList.toggle("current", index === stepIndex));
+  if (journeyOpen && variant.stepList) list.querySelector("li.current")?.scrollIntoView({ block: "nearest" });
+}
+
+function buildStepList() {
+  const list = document.querySelector("#steps ol")!;
+  BEHAVIOUR.steps.forEach((step, index) => {
+    const item = document.createElement("li");
+    item.className = step.direction;
+    const firstOfItsPath = step.branch && BEHAVIOUR.steps.find((s) => s.branch?.path === step.branch!.path) === step;
+    const condition = firstOfItsPath ? `<div class="condition">if result.kind === ${step.branch!.condition}</div>` : "";
+    const route = step.direction === "call" ? `${shortName(step.from)} → ${shortName(step.to)}` : `back to ${shortName(step.to)}`;
+    item.innerHTML = `${condition}<span class="number">${index + 1}.</span> <span class="name">${step.name}</span> <span class="route">${route}</span>`;
+    item.addEventListener("click", () => goToStep(index));
+    list.appendChild(item);
+  });
 }
 
 function buildPanel() {
@@ -281,10 +340,19 @@ function firstVisitOrder(steps: PrototypeStep[]): string[] {
   return order;
 }
 
-function callDepths(steps: PrototypeStep[]): Map<string, number> {
-  const depths = new Map<string, number>([[steps[0]!.from, 0]]);
-  for (const step of steps) if (!depths.has(step.to)) depths.set(step.to, depths.get(step.from)! + 1);
-  return depths;
+function matchingCalls(steps: PrototypeStep[]): Map<number, number> {
+  const matches = new Map<number, number>();
+  steps.forEach((step, index) => {
+    if (step.direction !== "return") return;
+    for (let earlier = index - 1; earlier >= 0; earlier--) {
+      const candidate = steps[earlier]!;
+      if (candidate.direction === "call" && candidate.from === step.to && candidate.to === step.from) {
+        matches.set(index, earlier);
+        return;
+      }
+    }
+  });
+  return matches;
 }
 
 function spherePoint(index: number): THREE.Vector3 {
