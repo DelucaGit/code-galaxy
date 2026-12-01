@@ -60,6 +60,7 @@ export interface SmokeTestHooks {
    * star, else the main entry point; null when it follows none (no entry point and nothing selected).
    */
   orbitTarget(): { starId: string | null; x: number; y: number; z: number };
+  loosePointsInScene(): number;
 }
 
 export function installSmokeTestHooks(hooks: SmokeTestHooks): void {
