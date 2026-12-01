@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
 import { NEIGHBOUR_GALAXY_PREFIX, type Connection, type Galaxy, type Star, type StarKind } from "../galaxy.js";
-import { behavioursFoundThroughTests, isTestSupport } from "./behaviours.js";
+import { behavioursFoundThroughEntryPoints, behavioursFoundThroughTests, isTestSupport } from "./behaviours.js";
 import { formatImportedName } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule, readGalaxignore, type Galaxignore } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
@@ -169,12 +169,17 @@ async function readCodebase(
   );
   const appStarOf = (file: SourceFile) => (appStarIds.has(idOf(file)) ? idOf(file) : undefined);
   const testStars = files.filter((file) => testStarIds.has(idOf(file)));
+  const entryPointIds = new Set(stars.filter((star) => star.kind === "entry-point").map((star) => star.id));
+  const entryPoints = files.filter((file) => entryPointIds.has(idOf(file)));
 
   return {
     codebase: basename(root),
     stars: [...stars, ...neighbourGalaxies.values()],
     connections,
-    behaviours: behavioursFoundThroughTests(testStars, appStarOf),
+    behaviours:
+      testStars.length > 0
+        ? behavioursFoundThroughTests(testStars, appStarOf)
+        : behavioursFoundThroughEntryPoints(entryPoints, appStarOf),
   };
 }
 

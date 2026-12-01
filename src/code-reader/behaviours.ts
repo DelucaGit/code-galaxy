@@ -35,7 +35,7 @@ export function behavioursFoundThroughTests(testStars: SourceFile[], appStarOf: 
         name: called.name,
         star: called.star,
         tests: [],
-        journey: journeyOf(called, appStarOf),
+        journey: journeyThrough(called.declaration, callsIn(called.declaration), called.star, appStarOf),
       };
       behaviours.set(key, behaviour);
       if (!behaviour.tests.includes(testCase.name)) behaviour.tests.push(testCase.name);
@@ -83,12 +83,44 @@ function appFunctionsReachedBy(body: Node, appStarOf: AppStarOf, followedHelpers
   });
 }
 
-function journeyOf(behaviour: CalledFunction, appStarOf: AppStarOf): Step[] {
+export function behavioursFoundThroughEntryPoints(entryPoints: SourceFile[], appStarOf: AppStarOf): Behaviour[] {
+  return entryPoints
+    .flatMap((file) => {
+      const star = appStarOf(file);
+      if (star === undefined) return [];
+      return [{ name: star, star, tests: [], journey: journeyThrough(file, firstCallsOf(file), star, appStarOf) }];
+    })
+    .sort((a, b) => b.journey.length - a.journey.length);
+}
+
+function firstCallsOf(entryPoint: SourceFile): CallExpression[] {
+  const callsWhenLoaded = callsOutsideFunctionsIn(entryPoint);
+  return callsWhenLoaded.length > 0 ? callsWhenLoaded : exportedFunctionsOf(entryPoint).flatMap(callsIn);
+}
+
+function exportedFunctionsOf(file: SourceFile): Node[] {
+  return [...file.getExportedDeclarations().values()]
+    .flat()
+    .filter((declaration) => declaration.getSourceFile() === file && isFunction(declaration))
+    .sort((a, b) => a.getStart() - b.getStart());
+}
+
+function isFunction(declaration: Node): boolean {
+  if (Node.isFunctionDeclaration(declaration)) return true;
+  if (!Node.isVariableDeclaration(declaration)) return false;
+  const initializer = declaration.getInitializer();
+  return Node.isArrowFunction(initializer) || Node.isFunctionExpression(initializer);
+}
+
+function callsOutsideFunctionsIn(file: SourceFile): CallExpression[] {
+  return callsIn(file).filter((call) => !call.getFirstAncestor((ancestor) => Node.isFunctionLikeDeclaration(ancestor)));
+}
+
+function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: string, appStarOf: AppStarOf): Step[] {
   const steps: Step[] = [];
-  const onTheWay = new Set<Node>();
-  const follow = (declaration: Node, here: string) => {
-    onTheWay.add(declaration);
-    for (const call of callsIn(declaration)) {
+  const onTheWay = new Set<Node>([start]);
+  const walk = (calls: CallExpression[], here: string) => {
+    for (const call of calls) {
       if (steps.length >= MAX_JOURNEY_STEPS) break;
       const called = declarationOfCallee(call);
       const there = called && appStarOf(called.getSourceFile());
@@ -96,11 +128,13 @@ function journeyOf(behaviour: CalledFunction, appStarOf: AppStarOf): Step[] {
       if (there !== here) {
         steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber() });
       }
-      if (!onTheWay.has(called)) follow(called, there);
+      if (onTheWay.has(called)) continue;
+      onTheWay.add(called);
+      walk(callsIn(called), there);
+      onTheWay.delete(called);
     }
-    onTheWay.delete(declaration);
   };
-  follow(behaviour.declaration, behaviour.star);
+  walk(firstCalls, firstStar);
   return steps;
 }
 
@@ -127,10 +161,6 @@ function functionNameOf(declaration: Node): string | undefined {
     const ownerName = Node.isClassDeclaration(owner) ? owner.getName() : undefined;
     return ownerName ? `${ownerName}.${declaration.getName()}` : declaration.getName();
   }
-  if (Node.isVariableDeclaration(declaration)) {
-    const initializer = declaration.getInitializer();
-    const isFunction = Node.isArrowFunction(initializer) || Node.isFunctionExpression(initializer);
-    return isFunction ? declaration.getName() : undefined;
-  }
+  if (Node.isVariableDeclaration(declaration)) return isFunction(declaration) ? declaration.getName() : undefined;
   return undefined;
 }
