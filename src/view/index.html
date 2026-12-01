@@ -11,7 +11,14 @@
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; overflow:hidden; }
   #galaxy { position:fixed; inset:0; }
-  #hud { position:fixed; top:12px; left:12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; max-width:340px; }
+  #side { position:fixed; top:12px; left:12px; bottom:12px; width:340px; max-width:calc(100vw - 24px); display:flex; flex-direction:column; gap:8px; pointer-events:none; z-index:1; }
+  #side > * { pointer-events:auto; }
+  #hud { flex:none; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  #behaviours { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; min-height:0; overflow:auto; }
+  #behaviours h2 { margin:0 0 4px; font-size:13px; color:var(--dim); font-weight:600; }
+  #behaviours .behaviour-list { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+  #behaviours .behaviour-name { display:block; font:12.5px ui-monospace, monospace; color:var(--text); }
+  #behaviours .behaviour-tests { display:block; color:var(--dim); font-size:12px; }
   #hud h1 { margin:0 0 4px; font-size:15px; word-break:break-all; }
   #hud .sub { color:var(--dim); font-size:12px; }
   #hud .toggle { display:flex; align-items:center; gap:6px; margin:6px 0 2px; color:var(--text); cursor:pointer; }
@@ -66,12 +73,15 @@
 </head>
 <body>
 <div id="galaxy"></div>
+<div id="side">
 <div id="hud">
   <h1 id="title">Code Galaxy</h1>
   <div class="sub" id="stats">Loading the galaxy…</div>
   <label class="sub toggle"><input type="checkbox" id="show-test-stars" checked> Show test stars</label>
   <label class="sub toggle"><input type="checkbox" id="show-neighbour-galaxies" checked> Show neighbour galaxies</label>
   <div class="sub">Drag to rotate · scroll to zoom · right-drag to pan · click a star · Esc closes</div>
+</div>
+<section id="behaviours" aria-label="Behaviours" hidden></section>
 </div>
 <aside id="code-view" hidden></aside>
 <aside id="legend" aria-label="Colour legend"></aside>

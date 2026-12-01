@@ -47,6 +47,10 @@ const smallGalaxy: Galaxy = {
     // An import cycle: math.ts and Button.tsx use each other.
     { from: "src/lib/math.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => <b>Element</b>"], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
   ],
+  behaviours: [
+    { name: "add", star: "src/lib/math.ts", tests: ["adds two numbers", "adds <b>zero</b>"] },
+    { name: "Button", star: "src/components/Button.tsx", tests: ["draws a button"] },
+  ],
 };
 
 const skipReason =
@@ -674,10 +678,49 @@ describe("galaxy view (smoke)", () => {
     }
   }, 60_000);
 
+  it("lists the behaviours found through the tests next to the galaxy, each with its tests' names", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(server.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    expect(await page.isVisible("#behaviours")).toBe(true);
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([
+      { name: "add", tests: '"adds two numbers", "adds <b>zero</b>"' },
+      { name: "Button", tests: '"draws a button"' },
+    ]);
+  }, 60_000);
+
+  it("keeps a long behaviour list clear of the colour legend", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const manyBehaviours = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: Array.from({ length: 30 }, (_, index) => ({
+          name: `behaviour${index}`,
+          star: "src/lib/math.ts",
+          tests: ["does the first thing it should", "does the second thing it should"],
+        })),
+      },
+      sourceFiles,
+    );
+    onTestFinished(manyBehaviours.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(manyBehaviours.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    const listBox = (await page.locator("#behaviours").boundingBox())!;
+    const legendBox = (await page.locator("#legend").boundingBox())!;
+    expect(overlaps(listBox, legendBox), "the behaviour list stays clear of the colour legend").toBe(false);
+    expect(listBox.height, "the list still shows several behaviours").toBeGreaterThan(100);
+  }, 60_000);
+
   it("draws a sun even when it is the only star", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const loneSun = await serveGalaxy(
-      { codebase: "lone-sun", stars: [{ id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] }], connections: [] },
+      { codebase: "lone-sun", stars: [{ id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] }], connections: [], behaviours: [] },
       { "src/main.ts": "console.log(1);\n" },
     );
     onTestFinished(loneSun.close);
@@ -689,6 +732,8 @@ describe("galaxy view (smoke)", () => {
       const hooks = globalThis as unknown as SmokeTestHooks;
       return { look: hooks.starLook("src/main.ts")?.look, size: hooks.starSize("src/main.ts") };
     });
+    expect(await page.isHidden("#behaviours"), "a codebase without tests shows no behaviour list").toBe(true);
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([]);
     expect(hooks.look).toBe("sun");
     expect(hooks.size, "the sun is at least as large as an entry point's starlight").toBeGreaterThanOrEqual(2 * 1.3 * 1.9);
   }, 60_000);
@@ -708,6 +753,7 @@ describe("galaxy view (smoke)", () => {
           ...planetIds.map((id) => connection("src/main.ts", id)),
           ...planetIds.slice(1).map((id) => connection("src/a.ts", id)),
         ],
+        behaviours: [],
       },
       Object.fromEntries(["src/main.ts", ...planetIds].map((id) => [id, "export const x = 1;\n"])),
     );

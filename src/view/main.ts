@@ -5,6 +5,7 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
 import { DIRECTION_COLOURS, SPACE_COLOUR } from "./colours.js";
+import { createBehaviourList, keepClearOfLegend, listedBehaviours } from "./behaviour-list.js";
 import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import {
@@ -587,6 +588,7 @@ function smokeTestHooks(
       });
       return count;
     },
+    listedBehaviours: () => listedBehaviours(document.getElementById("behaviours")!),
   };
 }
 
@@ -596,6 +598,8 @@ async function start(): Promise<void> {
   createLegend(document.getElementById("legend")!);
   const galaxy = (await (await fetch("galaxy.json")).json()) as Galaxy;
   showOverview(galaxy);
+  createBehaviourList(document.getElementById("behaviours")!, galaxy.behaviours);
+  keepClearOfLegend(document.getElementById("side")!, document.getElementById("legend")!);
   const toggles: Partial<Record<Star["kind"], HTMLInputElement>> = {
     "test-star": document.getElementById("show-test-stars") as HTMLInputElement,
     "neighbour-galaxy": document.getElementById("show-neighbour-galaxies") as HTMLInputElement,

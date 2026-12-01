@@ -803,6 +803,92 @@ describe("code reader also uses", () => {
   });
 });
 
+describe("code reader behaviours", () => {
+  it("makes one behaviour per app function that tests call, described by those tests' names", async () => {
+    const root = project({
+      "src/notes.ts": [
+        "export function saveNote(text: string) { return text; }",
+        "export const loadNotes = () => [];",
+        "",
+      ].join("\n"),
+      "src/notes.test.ts": [
+        'import { describe, expect, it, test } from "vitest";',
+        'import { loadNotes, saveNote } from "./notes";',
+        'describe("notes", () => {',
+        '  it("saves a note", () => {',
+        '    saveNote("hi");',
+        "  });",
+        '  it("saves two notes", () => {',
+        '    saveNote("a");',
+        '    saveNote("b");',
+        "    expect(loadNotes()).toEqual([]);",
+        "  });",
+        "});",
+        'test("loads no notes at first", () => {',
+        "  expect(loadNotes()).toEqual([]);",
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(byName(galaxy.behaviours)).toEqual([
+      { name: "loadNotes", star: "src/notes.ts", tests: ["saves two notes", "loads no notes at first"] },
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a note", "saves two notes"] },
+    ]);
+  });
+
+  it("lists only the app's own functions: never test helpers, mocks, test data or package functions", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport class Store { save() { return 1; } }\n",
+      "src/index.ts": 'export { saveNote } from "./notes";\n',
+      "test/helpers.ts": "export function makeNote() { return 'note'; }\n",
+      "test/__mocks__/clock.ts": "export function fakeNow() { return 0; }\n",
+      "src/notes.fixture.ts": "export const sampleNotes = () => ['a'];\n",
+      "src/notes.test.ts": [
+        'import { expect, it, vi } from "vitest";',
+        'import { z } from "zod";',
+        'import * as app from "./index";',
+        'import { Store } from "./notes";',
+        'import { makeNote } from "../test/helpers";',
+        'import { fakeNow } from "../test/__mocks__/clock";',
+        'import { sampleNotes } from "./notes.fixture";',
+        "function localHelper() { return 1; }",
+        'it("saves a made note", () => {',
+        "  const spy = vi.fn();",
+        "  app.saveNote(makeNote() + fakeNow() + localHelper() + sampleNotes() + z.string());",
+        "  new Store().save();",
+        "  expect(spy).not.toHaveBeenCalled();",
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(byName(galaxy.behaviours)).toEqual([
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a made note"] },
+      { name: "Store.save", star: "src/notes.ts", tests: ["saves a made note"] },
+    ]);
+  });
+
+  it("finds no behaviours in a codebase without tests", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
+      "src/main.ts": 'import { saveNote } from "./notes";\nsaveNote("hi");\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([]);
+  });
+});
+
+function byName<T extends { name: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 describe("code reader progress", () => {
   it("reports how many of the files it has read, ending at all of them", async () => {
     const root = project({

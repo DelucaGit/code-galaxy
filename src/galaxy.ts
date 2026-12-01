@@ -32,8 +32,15 @@ export type Connection = {
   usedExportLines: LineRange[];
 };
 
+export type Behaviour = {
+  name: string;
+  star: string;
+  tests: string[];
+};
+
 export type Galaxy = {
   codebase: string;
   stars: Star[];
   connections: Connection[];
+  behaviours: Behaviour[];
 };
