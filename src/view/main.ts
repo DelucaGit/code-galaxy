@@ -377,6 +377,8 @@ function drawGalaxy(
   spin();
   const tip = document.getElementById("planet-tip")!;
   const ray = new THREE.Raycaster();
+  element.addEventListener("pointermove", (event) => journeyMode.hoverAt({ x: event.clientX, y: event.clientY }));
+  element.addEventListener("pointerleave", () => journeyMode.hoverAt(null));
   element.addEventListener("pointerleave", () => {
     if (!selection.solarSystem || !selection.star) return;
     selection.hoveredPlanet = null;
