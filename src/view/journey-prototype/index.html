@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: journey layout</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #e8ecf8; font: 14px system-ui, sans-serif; overflow: hidden; }
+  #behaviours { position: fixed; top: 16px; left: 16px; width: 280px; display: flex; flex-direction: column; gap: 8px; }
+  #behaviours h2 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #8a93ad; }
+  #behaviours button { text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid #2a3146; background: #0b0e18; color: inherit; font: inherit; cursor: pointer; }
+  #behaviours button:hover:not(:disabled) { border-color: #6c7aa8; }
+  #behaviours button:disabled { opacity: .45; cursor: default; }
+  #behaviours small { color: #8a93ad; }
+  #state { position: fixed; top: 16px; right: 16px; width: 300px; padding: 12px; border-radius: 8px; background: #0b0e18cc; border: 1px solid #2a3146; line-height: 1.6; }
+  #help { position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); color: #8a93ad; font-size: 13px; }
+  #switcher { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 999px; background: #ffe14d; color: #111; font-weight: 600; box-shadow: 0 4px 18px #0008; }
+  #switcher button { border: 0; background: #111; color: #ffe14d; border-radius: 999px; width: 28px; height: 28px; font-size: 16px; cursor: pointer; }
+  .label { position: fixed; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap; transition: opacity .4s; opacity: 0; }
+  .star-label { font-size: 12px; color: #c9d1e6; }
+  .pulse-label { font-size: 15px; font-weight: 700; color: #fff; background: #000a; padding: 2px 8px; border-radius: 6px; }
+  .branch-label { font-size: 12px; font-weight: 600; background: #000c; padding: 1px 6px; border-radius: 4px; }
+  .fork-label { font-size: 12px; color: #8a93ad; }
+</style>
+</head>
+<body>
+<div id="behaviours"><h2>Behaviours</h2></div>
+<div id="state"></div>
+<div id="help">Click a behaviour · ← → step · Esc back to the galaxy · [ ] change layout · C change branch colour · drag to orbit</div>
+<div id="switcher"><button id="previous">‹</button><span id="switcher-label"></span><button id="next">›</button></div>
+<script src="main.js"></script>
+</body>
+</html>
