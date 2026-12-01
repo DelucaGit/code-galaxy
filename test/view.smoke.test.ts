@@ -216,6 +216,8 @@ describe("galaxy view (smoke)", () => {
     await page.getByLabel("Show neighbour galaxies").check();
     expect(await page.getAttribute("body", "data-visible-stars")).toBe("5");
 
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).loosePointsInScene())).toBe(0);
+
     // The neighbour galaxy sits further out than any of the codebase's own stars.
     const positions = await page.evaluate(() =>
       (globalThis as unknown as SmokeTestHooks).starPositions(),

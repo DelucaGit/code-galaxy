@@ -214,7 +214,6 @@ function drawGalaxy(
   const bloom = isLarge ? undefined : new UnrealBloomPass(new THREE.Vector2(element.clientWidth, element.clientHeight), BLOOM, 0.4, 0.05);
   if (bloom) graph.postProcessingComposer().addPass(bloom);
   document.body.dataset.bloom = bloom ? "on" : "off";
-  graph.scene().add(starrySky());
 
   const codeViewElement = document.getElementById("code-view")!;
   const codeView = createCodeView(codeViewElement, { onClose: () => select(null) });
@@ -470,15 +469,6 @@ function glowTexture(): THREE.Texture {
   return new THREE.CanvasTexture(canvas);
 }
 
-function starrySky(): THREE.Points {
-  const positions = new Float32Array(3000 * 3);
-  for (let i = 0; i < positions.length; i++) positions[i] = (Math.random() - 0.5) * 6000;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.PointsMaterial({ color: 0x8890b0, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.6 });
-  return new THREE.Points(geometry, material);
-}
-
 function fileName(id: string): string {
   return id.split("/").pop() ?? id;
 }
@@ -578,6 +568,13 @@ function smokeTestHooks(
     orbitTarget: () => {
       const { x, y, z } = (graph.controls() as OrbitControls).target;
       return { starId: orbitStarId(), x, y, z };
+    },
+    loosePointsInScene: () => {
+      let count = 0;
+      graph.scene().traverse((object) => {
+        if (object instanceof THREE.Points) count += object.geometry.getAttribute("position").count;
+      });
+      return count;
     },
   };
 }
