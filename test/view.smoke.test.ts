@@ -654,7 +654,6 @@ describe("galaxy view (smoke)", () => {
     onTestFinished(() => page.close());
     await page.goto(server.url);
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
-    await page.waitForTimeout(1000);
     const sun = "src/main.ts";
     const hoveredNameAt = async (offsetOverSize: number) => {
       const { centre, size } = await page.evaluate((id) => {
@@ -880,6 +879,73 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
+  it("opens a star during a journey to show the calls folded inside its visit, in run order, and closes it again at the same step", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            foldedCalls: ["setUp"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, foldedCalls: ["round", "clamp"] },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2, foldedCalls: ["render"] },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    await page.keyboard.press("ArrowRight");
+
+    const openedStar = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).openedStar());
+    const shownCalls = () => page.locator("#journey-star .journey-star-call").allTextContents();
+    const stepNumber = async () => (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep()))?.number;
+
+    await clickStarOn(page, "src/lib/math.ts");
+    await expect.poll(openedStar, { timeout: 10_000 }).toEqual({ star: "src/lib/math.ts", foldedCalls: ["round", "clamp"] });
+    expect(await page.isVisible("#journey-star")).toBe(true);
+    expect(await shownCalls(), "the calls folded inside, in run order").toEqual(["round", "clamp"]);
+    expect(await page.getAttribute("body", "data-selected-star"), "no solar system opens in journey mode").toBeFalsy();
+
+    await clickStarOn(page, "src/lib/math.ts");
+    await expect.poll(openedStar, { message: "clicking the star again closes it", timeout: 10_000 }).toBeNull();
+    expect(await page.isHidden("#journey-star")).toBe(true);
+    expect(await stepNumber(), "the journey stays at the same step").toBe(2);
+
+    await clickStarOn(page, "src/components/Button.tsx");
+    await expect.poll(openedStar, { message: "the visit the current step arrived at", timeout: 10_000 }).toEqual({ star: "src/components/Button.tsx", foldedCalls: ["render"] });
+    await page.keyboard.press("Escape");
+    await expect.poll(openedStar, { message: "Esc closes the star", timeout: 10_000 }).toBeNull();
+    expect((await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journey()))?.behaviour, "Esc closes only the star").toBe("Button");
+    expect(await stepNumber()).toBe(2);
+
+    await page.keyboard.press("ArrowLeft");
+    await clickStarOn(page, "src/components/Button.tsx");
+    await expect.poll(openedStar, { message: "the first star's own visit", timeout: 10_000 }).toEqual({ star: "src/components/Button.tsx", foldedCalls: ["setUp"] });
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).starsAwayFromTheirPlace().length === 0, undefined, { timeout: 15_000 });
+    expect(await page.isHidden("#journey-star")).toBe(true);
+    await clickStarOn(page, "src/lib/math.ts");
+    await page.waitForSelector('body[data-selected-star="src/lib/math.ts"]', { timeout: 10_000 });
+    expect(errors).toEqual([]);
+  }, 150_000);
+
   it("draws a sun even when it is the only star", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const loneSun = await serveGalaxy(
@@ -925,7 +991,6 @@ describe("galaxy view (smoke)", () => {
     onTestFinished(() => page.close());
     await page.goto(largeSun.url);
     await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
-    await page.waitForTimeout(1000);
     for (let attempt = 0; attempt < 20 && (await page.getAttribute("body", "data-selected-star")) !== "src/main.ts"; attempt++) {
       const centre = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).starOnScreen("src/main.ts")))!;
       await page.mouse.move(centre.x - 4, centre.y - 4);

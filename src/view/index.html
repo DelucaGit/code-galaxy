@@ -32,6 +32,13 @@
   #journey .journey-counter { color:var(--dim); font-size:12px; min-width:84px; text-align:center; }
   .journey-pulse-label { position:fixed; transform:translate(-50%, calc(-100% - 10px)); font:12px ui-monospace, monospace; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:1px 6px; pointer-events:none; white-space:nowrap; z-index:1; }
   .journey-pulse-label[hidden] { display:none; }
+  #journey-star { position:fixed; top:60px; left:50%; transform:translateX(-50%); min-width:200px; max-width:min(420px, calc(100vw - 32px)); max-height:40vh; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 14px; z-index:2; }
+  #journey-star[hidden] { display:none; }
+  #journey-star .journey-star-name { font:13px ui-monospace, monospace; color:var(--dim); margin-bottom:4px; }
+  #journey-star .journey-star-calls { margin:0; padding-left:22px; font:12.5px ui-monospace, monospace; color:var(--text); }
+  #journey-star .journey-star-calls[hidden] { display:none; }
+  #journey-star .journey-star-empty { color:var(--dim); font-size:12px; }
+  #journey-star .journey-star-empty[hidden] { display:none; }
   #hud h1 { margin:0 0 4px; font-size:15px; word-break:break-all; }
   #hud .sub { color:var(--dim); font-size:12px; }
   #hud .toggle { display:flex; align-items:center; gap:6px; margin:6px 0 2px; color:var(--text); cursor:pointer; }
