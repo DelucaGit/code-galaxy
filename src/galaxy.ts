@@ -45,6 +45,7 @@ export type Step = {
   function: string;
   line: number;
   data?: StepData;
+  repeated?: true;
   branch?: Branch;
 };
 
