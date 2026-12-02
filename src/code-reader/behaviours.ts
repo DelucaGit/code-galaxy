@@ -58,6 +58,7 @@ export function behavioursFoundThroughTests(
   appStarOf: AppStarOf,
   neighbourGalaxyOf: NeighbourGalaxyOf,
 ): Behaviour[] {
+  const rules = trailLostRules(appStarOf, neighbourGalaxyOf);
   const behaviours = new Map<string, Behaviour>();
   for (const testCase of testStars.flatMap(testCasesIn)) {
     for (const called of appFunctionsReachedBy(testCase.body, appStarOf, new Set())) {
@@ -66,7 +67,7 @@ export function behavioursFoundThroughTests(
         name: called.name,
         star: called.star,
         tests: [],
-        ...journeyThrough(called.declaration, callsIn(called.declaration), called.star, trailLostRules(appStarOf, neighbourGalaxyOf)),
+        ...journeyThrough(called.declaration, callsIn(called.declaration), called.star, rules),
       };
       behaviours.set(key, behaviour);
       if (!behaviour.tests.includes(testCase.name)) behaviour.tests.push(testCase.name);
@@ -131,11 +132,12 @@ export function behavioursFoundThroughEntryPoints(
   appStarOf: AppStarOf,
   neighbourGalaxyOf: NeighbourGalaxyOf,
 ): Behaviour[] {
+  const rules = trailLostRules(appStarOf, neighbourGalaxyOf);
   return largestJourneyFirst(
     entryPoints.flatMap((file) => {
       const star = appStarOf(file);
       if (star === undefined) return [];
-      return [{ name: star, star, tests: [], ...journeyThrough(file, firstCallsOf(file), star, trailLostRules(appStarOf, neighbourGalaxyOf)) }];
+      return [{ name: star, star, tests: [], ...journeyThrough(file, firstCallsOf(file), star, rules) }];
     }),
   );
 }
