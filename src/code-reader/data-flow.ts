@@ -1,9 +1,14 @@
 import { Node, ts, type CallExpression, type ExportDeclaration, type ImportDeclaration, type Signature, type Type } from "ts-morph";
+import type { StepData } from "../galaxy.js";
 
 /** Types longer than this are shortened on the label. */
 const MAX_TYPE_LENGTH = 80;
 
 const TYPE_FORMAT = ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
+
+const JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
+
+const JSDOC_TYPE_TAGS = new Set([ts.SyntaxKind.JSDocParameterTag, ts.SyntaxKind.JSDocReturnTag, ts.SyntaxKind.JSDocTypeTag]);
 
 /** One name that flows across an import, with the (shortened) type shown for it. */
 export type ImportedName = { name: string; type: string };
@@ -70,17 +75,31 @@ function typeOf(name: Node): string {
 
 /** `(email: string, password: string) => Promise<AuthSession>` instead of `typeof login`. */
 function signatureText(signature: Signature, at: Node): string {
-  const parameters = signature.getParameters().map((parameter) => {
+  return `(${parameterTexts(signature, at).join(", ")}) => ${typeText(signature.getReturnType())}`;
+}
+
+export function stepDataOf(calledFunction: Node): StepData | undefined {
+  const signature = calledFunction.getType().getCallSignatures()[0];
+  if (!signature || !hasTypeInformation(calledFunction)) return undefined;
+  return { in: parameterTexts(signature, calledFunction).map(shorten), out: shorten(typeText(signature.getReturnType())) };
+}
+
+function hasTypeInformation(calledFunction: Node): boolean {
+  if (!JAVASCRIPT_FILE.test(calledFunction.getSourceFile().getFilePath())) return true;
+  const functionNode = Node.isVariableDeclaration(calledFunction) ? calledFunction.getInitializer() : calledFunction;
+  return Boolean(functionNode) && ts.getJSDocTags(functionNode!.compilerNode).some((tag) => JSDOC_TYPE_TAGS.has(tag.kind));
+}
+
+function parameterTexts(signature: Signature, at: Node): string[] {
+  return signature.getParameters().map((parameter) => {
     const declaration = parameter.getValueDeclaration();
     const optional = declaration && Node.isParameterDeclaration(declaration) && declaration.isOptional() ? "?" : "";
     const rest = declaration && Node.isParameterDeclaration(declaration) && declaration.isRestParameter() ? "..." : "";
     const type = declaration ? parameter.getTypeAtLocation(declaration) : parameter.getTypeAtLocation(at);
-    // Optional parameters already say "?", so `| undefined` is left out.
     const text = typeText(type);
     const shown = optional ? text.split(" | ").filter((part) => part !== "undefined").join(" | ") : text;
     return `${rest}${parameter.getName()}${optional}: ${shown}`;
   });
-  return `(${parameters.join(", ")}) => ${typeText(signature.getReturnType())}`;
 }
 
 /** Without an enclosing node the type is written by name, not as `import("./auth").AuthSession`. */

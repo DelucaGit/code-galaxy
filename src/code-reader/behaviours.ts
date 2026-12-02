@@ -8,6 +8,7 @@ import {
   type Symbol as MorphSymbol,
 } from "ts-morph";
 import type { Behaviour, Step } from "../galaxy.js";
+import { stepDataOf } from "./data-flow.js";
 import { stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } from "./trail-lost.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
@@ -150,7 +151,8 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
         continue;
       }
       if (there !== here) {
-        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber() });
+        const data = stepDataOf(called);
+        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber(), ...(data && { data }) });
       }
       if (onTheWay.has(called)) continue;
       onTheWay.add(called);
