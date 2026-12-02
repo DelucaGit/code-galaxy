@@ -28,6 +28,16 @@ _Avoid_: trace, path, flow
 
 **Return**: A step back to the star that made a call, once the called function has finished. Calls arc above the line of stars, returns below. A call into a neighbour galaxy, or a stop where the trail is lost, has no return.
 
+**Journey mode**: The galaxy while a journey is open. Clicking a star opens it instead of showing its solar system; Esc or the close button goes back to the galaxy.
+
+**Line-up**: The journey's stars set out in a row, in the order the journey first visits them, so the steps can be followed by eye.
+
+**Folded call**: A call that stays inside one star. It is not a step; it is kept inside that star's visit, in run order.
+
+**Opened star**: A star clicked during a journey, showing the folded calls of its visit at the current step.
+
+**Repeated step**: A step whose call sits inside a loop. It is shown once and marked "repeats".
+
 **Branch**: A place where a journey splits (`if`, `switch`, `? :`). Its paths have their own colour and are marked with their condition.
 
 **Entry point**: A star that the framework or runtime calls from the outside, e.g. a Next.js page or an API route, or the file named in `main`/`bin` in `package.json`. It is where the flow begins. Usually no other star has connections into it, but it can (a layout may import another layout); what makes it an entry point is that something outside the codebase calls it. Looks different from ordinary stars.
