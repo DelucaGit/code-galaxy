@@ -5,8 +5,10 @@ import { createJourneyOpenedStar, foldedCallsOfVisit } from "./journey-opened-st
 import { createJourneyPulse } from "./journey-pulse.js";
 import { createJourneyStepControls } from "./journey-step-controls.js";
 import { createJourneyStepData, stepUnder } from "./journey-step-data.js";
+import { glidedOpacity } from "./opacity-glide.js";
 import { createJourneyStepping, type JourneyStepping } from "./journey-stepping.js";
-import type { JourneySmokeTestHooks, JourneyState, ScreenPoint } from "./smoke-test-hooks.js";
+import type { ScreenPoint } from "./screen-point.js";
+import type { JourneySmokeTestHooks, JourneyState } from "./smoke-test-hooks.js";
 
 export type JourneyStage = {
   starIds(): string[];
@@ -52,7 +54,6 @@ const GLIDE_MS = 250;
 const LARGEST_GAP_PX = 220;
 const ARCH_OVER_WIDTH = 0.12;
 const IN_PLACE_DISTANCE = 0.01;
-const SETTLED_OPACITY_DIFFERENCE = 0.002;
 const KEY_ACTIONS: Record<string, "close" | "next" | "previous"> = { Escape: "close", ArrowRight: "next", ArrowLeft: "previous" };
 
 export function firstVisitOrder(behaviour: Behaviour): string[] {
@@ -65,7 +66,7 @@ export function firstVisitOrder(behaviour: Behaviour): string[] {
 
 export function createJourneyMode(element: HTMLElement, stage: JourneyStage): JourneyMode {
   let journey: OpenJourney | null = null;
-  const away = new Set<string>();
+  const starsOutOfTheirPlace = new Set<string>();
   const listeners: Array<() => void> = [];
   let opacitiesSettled = true;
   const title = document.createElement("span");
@@ -102,7 +103,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       labelParent: document.body,
     });
     journey = { behaviour, lineUp, targets, stepping, arcs };
-    for (const id of lineUp) away.add(id);
+    for (const id of lineUp) starsOutOfTheirPlace.add(id);
     opacitiesSettled = false;
     title.textContent = behaviour.name;
     element.hidden = false;
@@ -177,7 +178,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   function lineUpAgain(): void {
     if (!journey) return;
     journey.targets = lineUpTargets(journey.lineUp, stage);
-    for (const id of journey.lineUp) away.add(id);
+    for (const id of journey.lineUp) starsOutOfTheirPlace.add(id);
   }
 
   function targetOf(id: string): THREE.Vector3 {
@@ -189,24 +190,23 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     return OPACITY_OF_STARS_OUTSIDE_THE_JOURNEY;
   }
 
-  function glideStars(settle: number): void {
-    for (const id of away) {
+  function glideStars(fractionOfTheWay: number): void {
+    for (const id of starsOutOfTheirPlace) {
       const object = stage.starObject(id);
       if (!object) continue;
       const target = targetOf(id);
-      object.position.lerp(target, settle);
+      object.position.lerp(target, fractionOfTheWay);
       if (object.position.distanceTo(target) >= IN_PLACE_DISTANCE) continue;
       object.position.copy(target);
-      if (!journey?.targets.has(id)) away.delete(id);
+      if (!journey?.targets.has(id)) starsOutOfTheirPlace.delete(id);
     }
   }
 
-  function fadeStars(settle: number): void {
+  function fadeStars(fractionOfTheWay: number): void {
     let settled = true;
     for (const id of stage.starIds()) {
       const goal = opacityGoalOf(id);
-      const opacity = stage.starOpacity(id);
-      const next = Math.abs(goal - opacity) < SETTLED_OPACITY_DIFFERENCE ? goal : opacity + (goal - opacity) * settle;
+      const next = glidedOpacity(stage.starOpacity(id), goal, fractionOfTheWay);
       stage.setStarOpacity(id, next);
       if (next !== goal) settled = false;
     }
@@ -214,18 +214,18 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   }
 
   function update(elapsedMs: number): void {
-    const settle = 1 - Math.exp(-elapsedMs / GLIDE_MS);
-    moveStars(settle);
+    const fractionOfTheWay = 1 - Math.exp(-elapsedMs / GLIDE_MS);
+    moveStars(fractionOfTheWay);
     if (!journey) return;
-    journey.arcs.update(settle);
+    journey.arcs.update(fractionOfTheWay);
     pulse.update(elapsedMs, stage.toScreen);
   }
 
-  function moveStars(settle: number): void {
-    if (away.size === 0 && opacitiesSettled) return;
+  function moveStars(fractionOfTheWay: number): void {
+    if (starsOutOfTheirPlace.size === 0 && opacitiesSettled) return;
     const wasInPlace = starsInTheirPlace();
-    glideStars(settle);
-    if (!opacitiesSettled) fadeStars(settle);
+    glideStars(fractionOfTheWay);
+    if (!opacitiesSettled) fadeStars(fractionOfTheWay);
     if (!wasInPlace && starsInTheirPlace()) notify();
   }
 
@@ -244,7 +244,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   }
 
   function starsInTheirPlace(): boolean {
-    return !journey && away.size === 0;
+    return !journey && starsOutOfTheirPlace.size === 0;
   }
 
   function isSettled(): boolean {

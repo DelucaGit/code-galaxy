@@ -1,5 +1,6 @@
 import type { Behaviour } from "../galaxy.js";
-import type { OpenedStar } from "./smoke-test-hooks.js";
+
+export type OpenedStar = { star: string; foldedCalls: string[] };
 
 export type JourneyOpenedStar = {
   open(star: string, foldedCalls: string[]): void;

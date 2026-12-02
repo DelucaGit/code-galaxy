@@ -1,14 +1,14 @@
 import * as THREE from "three";
 import type { Step } from "../galaxy.js";
 import { BRANCH_PATH_COLOURS, STARLIGHT_COLOUR } from "./colours.js";
+import { glidedOpacity } from "./opacity-glide.js";
 import { createBranchLabels, type BranchLabelStage } from "./journey-branch-labels.js";
-import type { ArcState } from "./smoke-test-hooks.js";
+import type { ArcState } from "./journey-stepping.js";
 
 export const ARC_OPACITY: Record<ArcState, number> = { current: 0.95, travelled: 0.28, hinted: 0.1, hidden: 0 };
 
 const CURVE_POINTS = 32;
 const ARC_HEIGHT_OVER_LENGTH = 0.35;
-const SETTLED_OPACITY_DIFFERENCE = 0.002;
 
 export type ArcSide = "above" | "below";
 
@@ -24,7 +24,7 @@ export type JourneyArc = {
 export type JourneyArcs = {
   arcs: readonly JourneyArc[];
   setStates(stateOf: (index: number) => ArcState): void;
-  update(settle: number): void;
+  update(fractionOfTheWay: number): void;
   remove(): void;
 };
 
@@ -41,8 +41,8 @@ export function createJourneyArcs(steps: readonly Step[], stage: ArcStage): Jour
   return {
     arcs,
     setStates: (stateOf) => arcs.forEach((arc, index) => (arc.state = stateOf(index))),
-    update: (settle) => {
-      for (const arc of arcs) updateArc(arc, settle);
+    update: (fractionOfTheWay) => {
+      for (const arc of arcs) updateArc(arc, fractionOfTheWay);
       branchLabels.update();
     },
     remove: () => {
@@ -77,11 +77,9 @@ function colourOf({ branch }: Step): string {
   return branch ? BRANCH_PATH_COLOURS[branch.path % BRANCH_PATH_COLOURS.length]! : STARLIGHT_COLOUR;
 }
 
-function updateArc(arc: JourneyArc, settle: number): void {
+function updateArc(arc: JourneyArc, fractionOfTheWay: number): void {
   const material = arc.line.material as THREE.LineBasicMaterial;
-  const goal = ARC_OPACITY[arc.state];
-  const difference = goal - material.opacity;
-  material.opacity = Math.abs(difference) < SETTLED_OPACITY_DIFFERENCE ? goal : material.opacity + difference * settle;
+  material.opacity = glidedOpacity(material.opacity, ARC_OPACITY[arc.state], fractionOfTheWay);
   arc.line.visible = material.opacity > 0;
   if (!arc.line.visible) return;
   const position = arc.line.geometry.attributes.position as THREE.BufferAttribute;

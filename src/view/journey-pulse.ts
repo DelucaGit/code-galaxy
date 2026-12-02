@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { STARLIGHT_COLOUR } from "./colours.js";
-import type { ScreenPoint } from "./smoke-test-hooks.js";
+import type { ScreenPoint } from "./screen-point.js";
 
 const PULSE_TRAVEL_MS = 700;
 const PULSE_RADIUS = 1.6;

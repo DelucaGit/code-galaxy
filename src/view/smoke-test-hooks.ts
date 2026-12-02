@@ -20,8 +20,10 @@
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
 
-/** A point in page pixels, as the graph library's graph2ScreenCoords returns it. */
-export type ScreenPoint = { x: number; y: number };
+import type { ArcState } from "./journey-stepping.js";
+import type { ScreenPoint } from "./screen-point.js";
+
+export type { ScreenPoint };
 
 export type PlanetDirection = "uses" | "used-by" | "both";
 
@@ -32,10 +34,6 @@ export type PlanetLook = { planet: string; tag: string; lines: Array<{ line: str
 export type JourneyState = { behaviour: string; lineUp: string[]; settled: boolean };
 
 export type JourneyStepState = { number: number; total: number; function: string; repeated?: true; returns?: true };
-
-export type ArcState = "hidden" | "hinted" | "current" | "travelled";
-
-export type OpenedStar = { star: string; foldedCalls: string[] };
 
 export type JourneyArcLook = {
   state: ArcState;
@@ -53,7 +51,7 @@ export interface JourneySmokeTestHooks {
   journeyPulseOnScreen(): ScreenPoint | null;
   journeyTrailLost(): string | null;
   journeyStepData(): string | null;
-  openedStar(): OpenedStar | null;
+  openedStar(): { star: string; foldedCalls: string[] } | null;
 }
 
 export interface SmokeTestHooks extends JourneySmokeTestHooks {

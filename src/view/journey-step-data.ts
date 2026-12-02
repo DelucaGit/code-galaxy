@@ -1,7 +1,7 @@
 import type * as THREE from "three";
 import type { Step } from "../galaxy.js";
 import type { JourneyArc } from "./journey-arcs.js";
-import type { ScreenPoint } from "./smoke-test-hooks.js";
+import type { ScreenPoint } from "./screen-point.js";
 
 const PULSE_REACH_PX = 16;
 const ARC_REACH_PX = 8;

@@ -1,5 +1,6 @@
 import type { Step } from "../galaxy.js";
-import type { ArcState } from "./smoke-test-hooks.js";
+
+export type ArcState = "hidden" | "hinted" | "current" | "travelled";
 
 export type JourneyStepping = {
   steps: readonly Step[];

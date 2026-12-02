@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import type { JourneyArc } from "./journey-arcs.js";
-import type { ScreenPoint } from "./smoke-test-hooks.js";
+import type { ScreenPoint } from "./screen-point.js";
 
 export type BranchLabelStage = {
   labelParent: HTMLElement;

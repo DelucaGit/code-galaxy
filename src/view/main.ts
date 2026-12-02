@@ -41,6 +41,10 @@ const SUN_SIZE_OVER_LARGEST_STAR = 3.5;
 const MIN_FLY_IN_DISTANCE = 75;
 
 /** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
+function positionOf(star: GraphStar | undefined): THREE.Vector3 {
+  return new THREE.Vector3(star?.x ?? 0, star?.y ?? 0, star?.z ?? 0);
+}
+
 function withAlpha(hex: string, alpha: number): string {
   const [r, g, b] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
@@ -231,10 +235,7 @@ function drawGalaxy(
   const journeyMode = createJourneyMode(document.getElementById("journey")!, {
     starIds: () => stars.map((star) => star.id),
     starObject: (id) => groups.get(id),
-    galaxyPosition: (id) => {
-      const star = starsById.get(id);
-      return new THREE.Vector3(star?.x ?? 0, star?.y ?? 0, star?.z ?? 0);
-    },
+    galaxyPosition: (id) => positionOf(starsById.get(id)),
     starOpacity: (id) => sprites.get(id)?.material.opacity ?? 0,
     setStarOpacity: (id, opacity) => {
       const sprite = sprites.get(id);
@@ -245,7 +246,7 @@ function drawGalaxy(
     orbitTarget: () => (graph.controls() as OrbitControls).target.clone(),
     orbitCentre: () => {
       const star = orbitStar();
-      return star ? new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0) : (graph.controls() as OrbitControls).target.clone();
+      return star ? positionOf(star) : (graph.controls() as OrbitControls).target.clone();
     },
     viewSize: () => ({ width: graph.width(), height: graph.height() }),
     clearArea: () => journeyArea(side.getBoundingClientRect().right, graph.width()),
@@ -360,7 +361,7 @@ function drawGalaxy(
     const star = orbitStar();
     if (!star || draggingStar || performance.now() < cameraFlightUntil) return;
     const controls = graph.controls() as OrbitControls;
-    const step = new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0).sub(controls.target);
+    const step = positionOf(star).sub(controls.target);
     if (step.lengthSq() < 1e-8) return;
     if (step.length() > 0.01) step.multiplyScalar(1 - Math.exp(-elapsedMs / 250));
     controls.target.add(step);
@@ -457,10 +458,10 @@ function zoomToFitAround(graph: ForceGraph3DInstance<GraphStar, GraphConnection>
   const up = new THREE.Vector3().crossVectors(right, forward).normalize();
   const vFovHalf = (((1 - (padding * 2) / graph.height()) * camera.fov) / 2) * (Math.PI / 180);
   const hFovHalf = Math.atan(Math.tan(vFovHalf) * camera.aspect);
-  const centre = new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0);
+  const centre = positionOf(star);
   let distance = 0;
   for (const other of graph.graphData().nodes) {
-    const local = new THREE.Vector3(other.x ?? 0, other.y ?? 0, other.z ?? 0).sub(centre);
+    const local = positionOf(other).sub(centre);
     const across = Math.max(Math.abs(local.dot(up)) / Math.tan(vFovHalf), Math.abs(local.dot(right)) / Math.tan(hFovHalf));
     distance = Math.max(distance, across - local.dot(forward));
   }
