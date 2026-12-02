@@ -32,6 +32,7 @@
   #journey .journey-counter { color:var(--dim); font-size:12px; min-width:84px; text-align:center; }
   .journey-pulse-label { position:fixed; transform:translate(-50%, calc(-100% - 10px)); font:12px ui-monospace, monospace; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:1px 6px; pointer-events:none; white-space:nowrap; z-index:1; }
   .journey-pulse-label[hidden] { display:none; }
+  .journey-pulse-repeat { color:var(--dim); }
   #journey-star { position:fixed; top:60px; left:50%; transform:translateX(-50%); min-width:200px; max-width:min(420px, calc(100vw - 32px)); max-height:40vh; overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 14px; z-index:2; }
   #journey-star[hidden] { display:none; }
   #journey-star .journey-star-name { font:13px ui-monospace, monospace; color:var(--dim); margin-bottom:4px; }
@@ -87,7 +88,7 @@
   #legend .is-dots .legend-colour { width:9px; height:9px; border-radius:50%; }
   #legend .is-lines { gap:4px; }
   #legend .is-lines .legend-colour { width:3px; height:10px; }
-  #planet-tip { position:fixed; font:12px ui-monospace, monospace; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; z-index:4; max-width:420px; }
+  #planet-tip, .journey-step-data { position:fixed; font:12px ui-monospace, monospace; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; z-index:4; max-width:420px; }
   .float-tooltip-kap { font:12px ui-monospace, monospace !important; background:#0d1020f0 !important; border:1px solid var(--line); border-radius:6px; padding:6px 8px !important; }
 </style>
 </head>

@@ -8,6 +8,7 @@ import {
   type Symbol as MorphSymbol,
 } from "ts-morph";
 import type { Behaviour, Step } from "../galaxy.js";
+import { stepDataOf } from "./data-flow.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
@@ -15,6 +16,22 @@ const TEST_SUPPORT_FOLDER = /(^|\/)(tests?|__tests__|__mocks__|mocks|__fixtures_
 const TEST_SUPPORT_FILE = /\.(mocks?|fixtures?)\.[^/]+$/;
 
 const MAX_JOURNEY_STEPS = 1000;
+
+const ARRAY_METHODS_THAT_REPEAT = new Set([
+  "map",
+  "flatMap",
+  "forEach",
+  "filter",
+  "reduce",
+  "reduceRight",
+  "some",
+  "every",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "sort",
+]);
 
 export function isTestSupport(starId: string): boolean {
   return TEST_SUPPORT_FOLDER.test(starId) || TEST_SUPPORT_FILE.test(starId);
@@ -129,7 +146,7 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
       const there = called && appStarOf(called.getSourceFile());
       if (!called || there === undefined) continue;
       const name = functionNameOf(called)!;
-      const step: Step | undefined = there === here ? undefined : { from: here, to: there, function: name, line: call.getStartLineNumber() };
+      const step = there === here ? undefined : stepBetween(here, there, name, call, called);
       if (step) steps.push(step);
       else folded.push(name);
       if (onTheWay.has(called)) continue;
@@ -144,8 +161,37 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
   return { journey: steps, ...withFoldedCalls(foldedIntoFirstStar) };
 }
 
+function stepBetween(here: string, there: string, name: string, call: CallExpression, called: Node): Step {
+  const data = stepDataOf(called);
+  return {
+    from: here,
+    to: there,
+    function: name,
+    line: call.getStartLineNumber(),
+    ...(data && { data }),
+    ...(runsInALoop(call) && { repeated: true }),
+  };
+}
+
 function withFoldedCalls(foldedCalls: string[]): { foldedCalls?: string[] } {
   return foldedCalls.length > 0 ? { foldedCalls } : {};
+}
+
+function runsInALoop(call: CallExpression): boolean {
+  let inside: Node = call;
+  for (let around = call.getParent(); around; inside = around, around = around.getParent()) {
+    if (Node.isIterationStatement(around) && around.getStatement() === inside) return true;
+    if (Node.isArrowFunction(around) || Node.isFunctionExpression(around)) return isHandedToAnArrayMethod(around);
+    if (Node.isFunctionLikeDeclaration(around)) return false;
+  }
+  return false;
+}
+
+function isHandedToAnArrayMethod(callback: Node): boolean {
+  const call = callback.getParent();
+  if (!Node.isCallExpression(call) || !call.getArguments().includes(callback)) return false;
+  const callee = call.getExpression();
+  return Node.isPropertyAccessExpression(callee) && ARRAY_METHODS_THAT_REPEAT.has(callee.getName());
 }
 
 function callsIn(node: Node): CallExpression[] {

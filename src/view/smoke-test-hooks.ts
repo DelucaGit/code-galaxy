@@ -34,7 +34,7 @@ export type PlanetLook = { planet: string; tag: string; lines: Array<{ line: str
 
 export type JourneyState = { behaviour: string; lineUp: string[]; settled: boolean };
 
-export type JourneyStepState = { number: number; total: number; function: string };
+export type JourneyStepState = { number: number; total: number; function: string; repeated?: true };
 
 export type ArcState = "hidden" | "hinted" | "current" | "travelled";
 
@@ -48,6 +48,7 @@ export interface JourneySmokeTestHooks {
   journeyStep(): JourneyStepState | null;
   journeyArcs(): JourneyArcLook[];
   journeyPulseOnScreen(): ScreenPoint | null;
+  journeyStepData(): string | null;
   openedStar(): OpenedStar | null;
 }
 

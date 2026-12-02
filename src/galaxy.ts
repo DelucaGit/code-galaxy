@@ -37,8 +37,12 @@ export type Step = {
   to: string;
   function: string;
   line: number;
+  data?: StepData;
+  repeated?: true;
   foldedCalls?: string[];
 };
+
+export type StepData = { in: string[]; out: string };
 
 export type Behaviour = {
   name: string;

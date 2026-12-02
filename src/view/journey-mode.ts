@@ -4,6 +4,7 @@ import { createJourneyArcs, type JourneyArcs } from "./journey-arcs.js";
 import { createJourneyOpenedStar, foldedCallsOfVisit } from "./journey-opened-star.js";
 import { createJourneyPulse } from "./journey-pulse.js";
 import { createJourneyStepControls } from "./journey-step-controls.js";
+import { createJourneyStepData, stepUnder } from "./journey-step-data.js";
 import { createJourneyStepping, type JourneyStepping } from "./journey-stepping.js";
 import type { JourneySmokeTestHooks, JourneyState, ScreenPoint } from "./smoke-test-hooks.js";
 
@@ -29,6 +30,7 @@ export type JourneyMode = {
   isOpen(): boolean;
   starsInTheirPlace(): boolean;
   handleKey(event: KeyboardEvent): boolean;
+  hoverAt(pointer: ScreenPoint | null): void;
   clickStar(id: string): void;
   update(elapsedMs: number): void;
   onChange(listener: () => void): void;
@@ -77,6 +79,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   document.body.dataset.mode = "galaxy";
   const stepControls = createJourneyStepControls(element, closeButton, { previous: () => moveBy(-1), next: () => moveBy(1) });
   const pulse = createJourneyPulse(stage.scene(), document.body);
+  const stepData = createJourneyStepData(document.body);
   const openedStar = createJourneyOpenedStar(document.body);
 
   const notify = () => {
@@ -102,6 +105,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
 
   function showCurrentStep(): void {
     if (!journey) return;
+    stepData.hide();
     const { stepping, arcs } = journey;
     const step = stepping.currentStep();
     showOpenedStarAtCurrentStep();
@@ -117,7 +121,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       hasPrevious: stepping.hasPrevious(),
       hasNext: stepping.hasNext(),
     });
-    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function);
+    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function, step.repeated === true);
   }
 
   function clickStar(id: string): void {
@@ -151,6 +155,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     if (!journey) return;
     journey.arcs.remove();
     pulse.hide();
+    stepData.hide();
     openedStar.close();
     journey = null;
     opacitiesSettled = false;
@@ -208,6 +213,20 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     if (!wasInPlace && starsInTheirPlace()) notify();
   }
 
+  function hoverAt(pointer: ScreenPoint | null): void {
+    const step =
+      journey &&
+      pointer &&
+      stepUnder(pointer, { arcs: journey.arcs.arcs, current: journey.stepping.current(), pulseOnScreen: pulseOnScreen(), toScreen: stage.toScreen });
+    if (step) stepData.show(step, pointer!);
+    else stepData.hide();
+  }
+
+  function pulseOnScreen(): ScreenPoint | null {
+    const position = pulse.position();
+    return position && stage.toScreen(position);
+  }
+
   function starsInTheirPlace(): boolean {
     return !journey && away.size === 0;
   }
@@ -231,6 +250,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       else moveBy(action === "next" ? 1 : -1);
       return true;
     },
+    hoverAt,
     clickStar,
     update,
     onChange: (listener) => listeners.push(listener),
@@ -247,7 +267,13 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
           .sort(),
       journeyStep: () => {
         const step = journey?.stepping.currentStep();
-        return step ? { number: journey!.stepping.current() + 1, total: journey!.stepping.steps.length, function: step.function } : null;
+        if (!step) return null;
+        return {
+          number: journey!.stepping.current() + 1,
+          total: journey!.stepping.steps.length,
+          function: step.function,
+          ...(step.repeated && { repeated: true }),
+        };
       },
       journeyArcs: () =>
         (journey?.arcs.arcs ?? []).map((arc) => ({
@@ -255,10 +281,8 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
           opacity: arc.opacity(),
           middleOnScreen: stage.toScreen(arc.curve().getPoint(0.5)),
         })),
-      journeyPulseOnScreen: () => {
-        const position = pulse.position();
-        return position && stage.toScreen(position);
-      },
+      journeyPulseOnScreen: pulseOnScreen,
+      journeyStepData: () => stepData.shown(),
       openedStar: () => openedStar.opened(),
     }),
   };
