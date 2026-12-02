@@ -3,6 +3,7 @@ import type { Behaviour, Step } from "../galaxy.js";
 import { createJourneyArcs, type JourneyArcs } from "./journey-arcs.js";
 import { createJourneyPulse } from "./journey-pulse.js";
 import { createJourneyStepControls } from "./journey-step-controls.js";
+import { createJourneyStepData, stepUnder } from "./journey-step-data.js";
 import { createJourneyStepping, type JourneyStepping } from "./journey-stepping.js";
 import type { JourneySmokeTestHooks, JourneyState, ScreenPoint } from "./smoke-test-hooks.js";
 
@@ -30,6 +31,7 @@ export type JourneyMode = {
   isOpen(): boolean;
   starsInTheirPlace(): boolean;
   handleKey(event: KeyboardEvent): boolean;
+  hoverAt(pointer: ScreenPoint | null): void;
   update(elapsedMs: number): void;
   onChange(listener: () => void): void;
   smokeTestHooks(): JourneySmokeTestHooks;
@@ -77,6 +79,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   document.body.dataset.mode = "galaxy";
   const stepControls = createJourneyStepControls(element, closeButton, { previous: () => moveBy(-1), next: () => moveBy(1) });
   const pulse = createJourneyPulse(stage.scene(), document.body);
+  const stepData = createJourneyStepData(document.body);
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -100,6 +103,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
 
   function showCurrentStep(): void {
     if (!journey) return;
+    stepData.hide();
     const { stepping, arcs } = journey;
     const step = stepping.currentStep();
     stage.showStep(step ?? null);
@@ -134,6 +138,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     if (!journey) return;
     journey.arcs.remove();
     pulse.hide();
+    stepData.hide();
     journey = null;
     stage.showStep(null);
     opacitiesSettled = false;
@@ -197,6 +202,20 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     if (!wasInPlace && starsInTheirPlace()) notify();
   }
 
+  function hoverAt(pointer: ScreenPoint | null): void {
+    const step =
+      journey &&
+      pointer &&
+      stepUnder(pointer, { arcs: journey.arcs.arcs, current: journey.stepping.current(), pulseOnScreen: pulseOnScreen(), toScreen: stage.toScreen });
+    if (step) stepData.show(step, pointer!);
+    else stepData.hide();
+  }
+
+  function pulseOnScreen(): ScreenPoint | null {
+    const position = pulse.position();
+    return position && stage.toScreen(position);
+  }
+
   function starsInTheirPlace(): boolean {
     return !journey && away.size === 0;
   }
@@ -220,6 +239,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       else moveBy(action === "next" ? 1 : -1);
       return true;
     },
+    hoverAt,
     update,
     onChange: (listener) => listeners.push(listener),
     smokeTestHooks: () => ({
@@ -243,10 +263,8 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
           opacity: arc.opacity(),
           middleOnScreen: stage.toScreen(arc.curve().getPoint(0.5)),
         })),
-      journeyPulseOnScreen: () => {
-        const position = pulse.position();
-        return position && stage.toScreen(position);
-      },
+      journeyPulseOnScreen: pulseOnScreen,
+      journeyStepData: () => stepData.shown(),
     }),
   };
 }
