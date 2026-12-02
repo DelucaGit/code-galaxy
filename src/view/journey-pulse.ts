@@ -6,7 +6,7 @@ const PULSE_TRAVEL_MS = 700;
 const PULSE_RADIUS = 1.6;
 
 export type JourneyPulse = {
-  travelAlong(curve: () => THREE.Curve<THREE.Vector3>, functionName: string, trailLost?: string): void;
+  travelAlong(curve: () => THREE.Curve<THREE.Vector3>, functionName: string, repeated?: boolean, trailLost?: string): void;
   update(elapsedMs: number, toScreen: (point: THREE.Vector3) => ScreenPoint): void;
   position(): THREE.Vector3 | null;
   hide(): void;
@@ -27,10 +27,11 @@ export function createJourneyPulse(scene: THREE.Object3D, labelParent: HTMLEleme
   let travelled = 0;
 
   return {
-    travelAlong: (nextCurve, functionName, trailLost) => {
+    travelAlong: (nextCurve, functionName, repeated = false, trailLost) => {
       curve = nextCurve;
       travelled = 0;
-      label.textContent = functionName;
+      label.replaceChildren(functionName);
+      if (repeated) label.append(" ", repeatMarker());
       trailLostReason.textContent = trailLost ?? "";
       trailLostReason.hidden = true;
     },
@@ -55,6 +56,13 @@ export function createJourneyPulse(scene: THREE.Object3D, labelParent: HTMLEleme
       trailLostReason.hidden = true;
     },
   };
+}
+
+function repeatMarker(): HTMLElement {
+  const marker = document.createElement("span");
+  marker.className = "journey-pulse-repeat";
+  marker.textContent = "↻ repeats";
+  return marker;
 }
 
 function easeOut(progress: number): number {

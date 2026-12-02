@@ -18,6 +18,22 @@ const TEST_SUPPORT_FILE = /\.(mocks?|fixtures?)\.[^/]+$/;
 
 const MAX_JOURNEY_STEPS = 1000;
 
+const ARRAY_METHODS_THAT_REPEAT = new Set([
+  "map",
+  "flatMap",
+  "forEach",
+  "filter",
+  "reduce",
+  "reduceRight",
+  "some",
+  "every",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "sort",
+]);
+
 export function isTestSupport(starId: string): boolean {
   return TEST_SUPPORT_FOLDER.test(starId) || TEST_SUPPORT_FILE.test(starId);
 }
@@ -152,7 +168,14 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
       }
       if (there !== here) {
         const data = stepDataOf(called);
-        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber(), ...(data && { data }) });
+        steps.push({
+          from: here,
+          to: there,
+          function: functionNameOf(called)!,
+          line: call.getStartLineNumber(),
+          ...(data && { data }),
+          ...(runsInALoop(call) && { repeated: true }),
+        });
       }
       if (onTheWay.has(called)) continue;
       onTheWay.add(called);
@@ -162,6 +185,23 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
   };
   walk(firstCalls, firstStar);
   return steps;
+}
+
+function runsInALoop(call: CallExpression): boolean {
+  let inside: Node = call;
+  for (let around = call.getParent(); around; inside = around, around = around.getParent()) {
+    if (Node.isIterationStatement(around) && around.getStatement() === inside) return true;
+    if (Node.isArrowFunction(around) || Node.isFunctionExpression(around)) return isHandedToAnArrayMethod(around);
+    if (Node.isFunctionLikeDeclaration(around)) return false;
+  }
+  return false;
+}
+
+function isHandedToAnArrayMethod(callback: Node): boolean {
+  const call = callback.getParent();
+  if (!Node.isCallExpression(call) || !call.getArguments().includes(callback)) return false;
+  const callee = call.getExpression();
+  return Node.isPropertyAccessExpression(callee) && ARRAY_METHODS_THAT_REPEAT.has(callee.getName());
 }
 
 function callsIn(node: Node): CallExpression[] {

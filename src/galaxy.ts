@@ -39,6 +39,7 @@ export type Step = {
   line: number;
   trailLost?: string;
   data?: StepData;
+  repeated?: true;
 };
 
 export type StepData = { in: string[]; out: string };
