@@ -119,7 +119,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       hasPrevious: stepping.hasPrevious(),
       hasNext: stepping.hasNext(),
     });
-    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function, step.repeated === true);
+    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function, step.repeated === true, step.trailLost);
   }
 
   function moveBy(steps: number): void {
@@ -271,6 +271,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
         })),
       journeyPulseOnScreen: pulseOnScreen,
       journeyStepData: () => stepData.shown(),
+      journeyTrailLost: () => journey?.stepping.currentStep()?.trailLost ?? null,
     }),
   };
 }

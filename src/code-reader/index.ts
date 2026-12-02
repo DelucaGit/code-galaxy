@@ -172,14 +172,20 @@ async function readCodebase(
   const entryPointIds = new Set(stars.filter((star) => star.kind === "entry-point").map((star) => star.id));
   const entryPoints = files.filter((file) => entryPointIds.has(idOf(file)));
 
+  const neighbourGalaxyOf = (specifier: string) => {
+    const packageName = packageNameOf(specifier);
+    const id = `${NEIGHBOUR_GALAXY_PREFIX}${packageName}`;
+    return packageName && neighbourGalaxies.has(id) ? id : undefined;
+  };
+
   return {
     codebase: basename(root),
     stars: [...stars, ...neighbourGalaxies.values()],
     connections,
     behaviours:
       testStars.length > 0
-        ? behavioursFoundThroughTests(testStars, appStarOf)
-        : behavioursFoundThroughEntryPoints(entryPoints, appStarOf),
+        ? behavioursFoundThroughTests(testStars, appStarOf, neighbourGalaxyOf)
+        : behavioursFoundThroughEntryPoints(entryPoints, appStarOf, neighbourGalaxyOf),
   };
 }
 

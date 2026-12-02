@@ -9,6 +9,7 @@ import {
 } from "ts-morph";
 import type { Behaviour, Step } from "../galaxy.js";
 import { stepDataOf } from "./data-flow.js";
+import { stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } from "./trail-lost.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
@@ -43,7 +44,11 @@ type CalledFunction = { name: string; star: string; declaration: Node };
 
 type AppStarOf = (file: SourceFile) => string | undefined;
 
-export function behavioursFoundThroughTests(testStars: SourceFile[], appStarOf: AppStarOf): Behaviour[] {
+export function behavioursFoundThroughTests(
+  testStars: SourceFile[],
+  appStarOf: AppStarOf,
+  neighbourGalaxyOf: NeighbourGalaxyOf,
+): Behaviour[] {
   const behaviours = new Map<string, Behaviour>();
   for (const testCase of testStars.flatMap(testCasesIn)) {
     for (const called of appFunctionsReachedBy(testCase.body, appStarOf, new Set())) {
@@ -52,7 +57,7 @@ export function behavioursFoundThroughTests(testStars: SourceFile[], appStarOf: 
         name: called.name,
         star: called.star,
         tests: [],
-        journey: journeyThrough(called.declaration, callsIn(called.declaration), called.star, appStarOf),
+        journey: journeyThrough(called.declaration, callsIn(called.declaration), called.star, trailLostRules(appStarOf, neighbourGalaxyOf)),
       };
       behaviours.set(key, behaviour);
       if (!behaviour.tests.includes(testCase.name)) behaviour.tests.push(testCase.name);
@@ -100,12 +105,16 @@ function appFunctionsReachedBy(body: Node, appStarOf: AppStarOf, followedHelpers
   });
 }
 
-export function behavioursFoundThroughEntryPoints(entryPoints: SourceFile[], appStarOf: AppStarOf): Behaviour[] {
+export function behavioursFoundThroughEntryPoints(
+  entryPoints: SourceFile[],
+  appStarOf: AppStarOf,
+  neighbourGalaxyOf: NeighbourGalaxyOf,
+): Behaviour[] {
   return entryPoints
     .flatMap((file) => {
       const star = appStarOf(file);
       if (star === undefined) return [];
-      return [{ name: star, star, tests: [], journey: journeyThrough(file, firstCallsOf(file), star, appStarOf) }];
+      return [{ name: star, star, tests: [], journey: journeyThrough(file, firstCallsOf(file), star, trailLostRules(appStarOf, neighbourGalaxyOf)) }];
     })
     .sort((a, b) => b.journey.length - a.journey.length);
 }
@@ -133,7 +142,18 @@ function callsOutsideFunctionsIn(file: SourceFile): CallExpression[] {
   return callsIn(file).filter((call) => !call.getFirstAncestor((ancestor) => Node.isFunctionLikeDeclaration(ancestor)));
 }
 
-function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: string, appStarOf: AppStarOf): Step[] {
+function trailLostRules(appStarOf: AppStarOf, neighbourGalaxyOf: NeighbourGalaxyOf): TrailLostRules {
+  return { appStarOf, neighbourGalaxyOf, appFunctionNameOf: (expression) => appFunctionNameOf(expression, appStarOf) };
+}
+
+function appFunctionNameOf(expression: Node, appStarOf: AppStarOf): string | undefined {
+  if (!Node.isIdentifier(expression)) return undefined;
+  const declaration = originalSymbol(expression.getSymbol())?.getDeclarations().find((found) => functionNameOf(found) !== undefined);
+  return declaration && appStarOf(declaration.getSourceFile()) !== undefined ? functionNameOf(declaration) : undefined;
+}
+
+function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: string, rules: TrailLostRules): Step[] {
+  const { appStarOf } = rules;
   const steps: Step[] = [];
   const onTheWay = new Set<Node>([start]);
   const walk = (calls: CallExpression[], here: string) => {
@@ -141,7 +161,11 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
       if (steps.length >= MAX_JOURNEY_STEPS) break;
       const called = declarationOfCallee(call);
       const there = called && appStarOf(called.getSourceFile());
-      if (!called || there === undefined) continue;
+      if (!called || there === undefined) {
+        const stop = stopWhereTheTrailIsLost(call, here, rules);
+        if (stop) steps.push(stop);
+        continue;
+      }
       if (there !== here) {
         const data = stepDataOf(called);
         steps.push({

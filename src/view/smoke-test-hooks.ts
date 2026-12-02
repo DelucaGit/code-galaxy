@@ -43,6 +43,7 @@ export interface JourneySmokeTestHooks {
   journeyStep(): JourneyStepState | null;
   journeyArcs(): JourneyArcLook[];
   journeyPulseOnScreen(): ScreenPoint | null;
+  journeyTrailLost(): string | null;
   journeyStepData(): string | null;
 }
 
