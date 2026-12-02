@@ -14,6 +14,12 @@ import { stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } 
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
+const TEST_GROUP_FUNCTIONS = new Set(["describe", "suite"]);
+
+const MODIFIERS_THAT_DO_NOT_RUN_THE_TEST = new Set(["each", "skip", "todo"]);
+
+const SKIPPED_TEST_FUNCTIONS = new Set(["xit", "xtest", "xdescribe"]);
+
 const TEST_SUPPORT_FOLDER = /(^|\/)(tests?|__tests__|__mocks__|mocks|__fixtures__|fixtures)\//;
 const TEST_SUPPORT_FILE = /\.(mocks?|fixtures?)\.[^/]+$/;
 
@@ -69,7 +75,7 @@ export function behavioursFoundThroughTests(
 
 function testCasesIn(testStar: SourceFile): TestCase[] {
   return callsIn(testStar).flatMap((call) => {
-    if (!isTestCaseCall(call)) return [];
+    if (!isTestCaseCall(call) || isInsideASkippedGroup(call)) return [];
     const [nameArgument] = call.getArguments();
     const body = call.getArguments().find((argument) => Node.isArrowFunction(argument) || Node.isFunctionExpression(argument));
     if (!body || !isLiteralName(nameArgument)) return [];
@@ -86,9 +92,21 @@ function isTestCaseCall(call: CallExpression): boolean {
   if (Node.isIdentifier(callee)) return TEST_CASE_FUNCTIONS.has(callee.getText());
   if (Node.isPropertyAccessExpression(callee)) {
     const base = callee.getExpression();
-    return Node.isIdentifier(base) && TEST_CASE_FUNCTIONS.has(base.getText()) && callee.getName() !== "each";
+    return Node.isIdentifier(base) && TEST_CASE_FUNCTIONS.has(base.getText()) && !MODIFIERS_THAT_DO_NOT_RUN_THE_TEST.has(callee.getName());
   }
   return false;
+}
+
+function isInsideASkippedGroup(call: CallExpression): boolean {
+  return call.getAncestors().some((ancestor) => Node.isCallExpression(ancestor) && isSkippedGroupCall(ancestor));
+}
+
+function isSkippedGroupCall(call: CallExpression): boolean {
+  const callee = call.getExpression();
+  if (Node.isIdentifier(callee)) return SKIPPED_TEST_FUNCTIONS.has(callee.getText());
+  if (!Node.isPropertyAccessExpression(callee)) return false;
+  const base = callee.getExpression();
+  return Node.isIdentifier(base) && TEST_GROUP_FUNCTIONS.has(base.getText()) && MODIFIERS_THAT_DO_NOT_RUN_THE_TEST.has(callee.getName());
 }
 
 function appFunctionsReachedBy(body: Node, appStarOf: AppStarOf, followedHelpers: Set<Node>): CalledFunction[] {

@@ -959,6 +959,29 @@ describe("code reader behaviours", () => {
     expect(galaxy.behaviours).toEqual([]);
   });
 
+  it("finds no behaviours in skipped or to-do tests", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport function loadNotes() { return []; }\n",
+      "src/notes.test.ts": [
+        'import { describe, it, test } from "vitest";',
+        'import { loadNotes, saveNote } from "./notes";',
+        'it.skip("saves a note later", () => saveNote("a"));',
+        'test.skip("saves another note later", () => saveNote("b"));',
+        'it.todo("saves a note some day", () => saveNote("c"));',
+        'test.todo("saves a note one day", () => saveNote("d"));',
+        'describe.skip("skipped notes", () => {',
+        '  it("saves a skipped note", () => saveNote("e"));',
+        "});",
+        'it.only("loads notes", () => loadNotes());',
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([{ name: "loadNotes", star: "src/notes.ts", tests: ["loads notes"], journey: [] }]);
+  });
+
   it("finds app functions a test reaches through helpers declared in the test file", async () => {
     const root = project({
       "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
