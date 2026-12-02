@@ -15,7 +15,7 @@ const TRAIL_LOST_REASONS = {
   pickedFromData: `The function is picked from data: ${ONLY_KNOWN_WHEN_RUNNING}.`,
   handedIn: `The function is handed in from elsewhere: ${ONLY_KNOWN_WHEN_RUNNING}.`,
   severalVersions: `This method can have several versions: ${ONLY_KNOWN_WHEN_RUNNING}.`,
-  handedToPackage: (callback: string, packageName: string) => `${callback} is handed to ${packageName}, which calls it later.`,
+  handedTo: (callback: string, receiver: string) => `${callback} is handed to ${receiver}, which calls it later.`,
 };
 
 export function stopWhereTheTrailIsLost(call: CallExpression, here: string, rules: TrailLostRules): Step | undefined {
@@ -23,11 +23,38 @@ export function stopWhereTheTrailIsLost(call: CallExpression, here: string, rule
   const packageCall = packageCalledBy(call, rules.neighbourGalaxyOf);
   if (packageCall) {
     const step: Step = { from: here, to: packageCall.galaxy, function: packageCall.function, line };
-    const callback = call.getArguments().map(rules.appFunctionNameOf).find((name) => name !== undefined);
-    return callback ? { ...step, trailLost: TRAIL_LOST_REASONS.handedToPackage(callback, packageCall.packageName) } : step;
+    const callback = appFunctionHandedIn(call, rules);
+    return callback ? { ...step, trailLost: TRAIL_LOST_REASONS.handedTo(callback, packageCall.packageName) } : step;
   }
-  const unclear = unclearCallee(call, rules.appStarOf);
+  const unclear = unclearCallee(call, rules.appStarOf) ?? appFunctionHandedToTheLanguage(call, rules);
   return unclear && { from: here, to: here, function: unclear.function, line, trailLost: unclear.reason };
+}
+
+export function stopAtAMethodWithSeveralVersions(call: CallExpression, called: Node, name: string, here: string): Step | undefined {
+  if (!hasSeveralVersions(call, called)) return undefined;
+  return { from: here, to: here, function: name, line: call.getStartLineNumber(), trailLost: TRAIL_LOST_REASONS.severalVersions };
+}
+
+function hasSeveralVersions(call: CallExpression, called: Node): boolean {
+  if (!Node.isMethodDeclaration(called) || called.isStatic() || isCallOnSuper(call)) return false;
+  if (called.isAbstract()) return true;
+  const owner = called.getParent();
+  return Node.isClassDeclaration(owner) && owner.getDerivedClasses().some((derived) => derived.getInstanceMethod(called.getName()) !== undefined);
+}
+
+function isCallOnSuper(call: CallExpression): boolean {
+  const callee = call.getExpression();
+  return Node.isPropertyAccessExpression(callee) && Node.isSuperExpression(callee.getExpression());
+}
+
+function appFunctionHandedIn(call: CallExpression, rules: TrailLostRules): string | undefined {
+  return call.getArguments().map(rules.appFunctionNameOf).find((name) => name !== undefined);
+}
+
+function appFunctionHandedToTheLanguage(call: CallExpression, rules: TrailLostRules): UnclearCallee | undefined {
+  const callback = appFunctionHandedIn(call, rules);
+  const receiver = withoutWrappers(call.getExpression()).getText();
+  return callback === undefined ? undefined : { function: receiver, reason: TRAIL_LOST_REASONS.handedTo(callback, receiver) };
 }
 
 type PackageCall = { galaxy: string; packageName: string; function: string };

@@ -10,7 +10,7 @@ import {
 import type { Behaviour, Branch, Step } from "../galaxy.js";
 import { branchOf } from "./branches.js";
 import { stepDataOf } from "./data-flow.js";
-import { stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } from "./trail-lost.js";
+import { stopAtAMethodWithSeveralVersions, stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } from "./trail-lost.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
@@ -184,18 +184,17 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
   const walk = (calls: CallExpression[], here: string, foldedHere: string[], branchSoFar?: Branch) => {
     for (const call of calls) {
       if (roomLeft < ROOM_FOR_A_CALL_AND_ITS_RETURN) break;
-      const called = declarationOfCallee(call);
-      const there = called && appStarOf(called.getSourceFile());
+      const target = appFunctionCalledBy(call, appStarOf);
       const branch = branchOf(call, here) ?? branchSoFar;
-      if (!called || there === undefined) {
-        const stop = stopWhereTheTrailIsLost(call, here, rules);
-        if (stop) {
-          steps.push({ ...stop, ...(branch && { branch }) });
-          roomLeft--;
-        }
-        continue;
+      const stop = target
+        ? stopAtAMethodWithSeveralVersions(call, target.declaration, target.name, here)
+        : stopWhereTheTrailIsLost(call, here, rules);
+      if (stop) {
+        steps.push({ ...stop, ...(branch && { branch }) });
+        roomLeft--;
       }
-      const name = functionNameOf(called)!;
+      if (stop || !target) continue;
+      const { declaration: called, star: there, name } = target;
       const step = there === here ? undefined : stepBetween(here, there, name, call, called, branch);
       if (step) steps.push(step);
       else foldedHere.push(name);
@@ -212,6 +211,12 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
   };
   walk(firstCalls, firstStar, foldedIntoFirstStar);
   return { journey: steps, ...withFoldedCalls(foldedIntoFirstStar) };
+}
+
+function appFunctionCalledBy(call: CallExpression, appStarOf: AppStarOf): CalledFunction | undefined {
+  const declaration = declarationOfCallee(call);
+  const star = declaration && appStarOf(declaration.getSourceFile());
+  return declaration && star !== undefined ? { declaration, star, name: functionNameOf(declaration)! } : undefined;
 }
 
 function stepBetween(here: string, there: string, name: string, call: CallExpression, called: Node, branch: Branch | undefined): Step {

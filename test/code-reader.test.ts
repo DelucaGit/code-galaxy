@@ -1433,6 +1433,60 @@ describe("code reader trail lost", () => {
     ]);
   });
 
+  it("stops where an app function is handed to the language's own functions, which call it later", async () => {
+    const root = project({
+      "src/notes.ts": [
+        'import { tidy } from "./tidy";',
+        "export function handle(notes: string[], later: Promise<string>) {",
+        "  notes.map(tidy);",
+        "  later.then(tidy);",
+        "  setTimeout(tidy, 10);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/tidy.ts": "export function tidy(note?: string) { return note; }\n",
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { handle } from "./notes";\nit("handles notes", () => handle([], Promise.resolve("")));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "handle")).toEqual([
+      { from: "src/notes.ts", to: "src/notes.ts", function: "notes.map", line: 3, trailLost: "tidy is handed to notes.map, which calls it later." },
+      { from: "src/notes.ts", to: "src/notes.ts", function: "later.then", line: 4, trailLost: "tidy is handed to later.then, which calls it later." },
+      { from: "src/notes.ts", to: "src/notes.ts", function: "setTimeout", line: 5, trailLost: "tidy is handed to setTimeout, which calls it later." },
+    ]);
+  });
+
+  it("stops at a call to a class method that other classes override, instead of guessing which version runs", async () => {
+    const root = project({
+      "src/shapes.ts": [
+        "export abstract class Shape { abstract area(): number; describe() { return 0; } }",
+        "export class Square extends Shape { area() { return 4; } describe() { return super.describe(); } }",
+        "export class Plain { size() { return 1; } }",
+        "",
+      ].join("\n"),
+      "src/handle.ts": [
+        'import { Shape, Plain } from "./shapes";',
+        "export function handle(shape: Shape, plain: Plain) {",
+        "  shape.area();",
+        "  shape.describe();",
+        "  plain.size();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/handle.test.ts": 'import { it } from "vitest";\nimport { handle } from "./handle";\nimport { Plain, Square } from "./shapes";\nit("handles", () => handle(new Square(), new Plain()));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    const severalVersions = "This method can have several versions: which one runs is only known when the code runs.";
+    expect(journeyOf(galaxy, "handle")?.map(({ from, to, function: name, line, trailLost }) => ({ from, to, function: name, line, trailLost }))).toEqual([
+      { from: "src/handle.ts", to: "src/handle.ts", function: "Shape.area", line: 3, trailLost: severalVersions },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "Shape.describe", line: 4, trailLost: severalVersions },
+      { from: "src/handle.ts", to: "src/shapes.ts", function: "Plain.size", line: 5, trailLost: undefined },
+    ]);
+  });
+
   it("never turns calls into the language's own functions into stops", async () => {
     const root = project({
       "src/notes.ts": 'export function tidy(notes: string[]) {\n  console.log(notes.length);\n  return notes.map((note) => note.trim()).join(",");\n}\n',
