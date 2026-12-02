@@ -934,6 +934,75 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
+  it("lets the code view follow a journey, lighting up the line of each call", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 1 },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+
+    const codeViewShows = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).codeViewShows());
+    const expectCodeViewAt = (file: string, line: number) =>
+      expect.poll(codeViewShows, { message: `the code view shows ${file} with line ${line} lit up`, timeout: 10_000 }).toEqual({ file, lines: [line] });
+
+    expect(await codeViewShows(), "the code view stays closed until it is opened").toBeNull();
+    await page.click("#journey-code");
+    await expectCodeViewAt("src/components/Button.tsx", 9);
+    expect(await page.getAttribute("#journey-code", "aria-pressed")).toBe("true");
+
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    const codeViewLeft = (await page.locator("#code-view").boundingBox())!.x;
+    for (const id of ["src/components/Button.tsx", "src/lib/math.ts"]) {
+      const star = (await page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id)!, id))!;
+      expect(star.x, `${id} is not hidden behind the code view`).toBeLessThan(codeViewLeft);
+    }
+
+    await page.keyboard.press("ArrowRight");
+    await expectCodeViewAt("src/lib/math.ts", 1);
+    await page.click("#journey-next");
+    await expectCodeViewAt("src/components/Button.tsx", 8);
+    await page.keyboard.press("ArrowLeft");
+    await expectCodeViewAt("src/lib/math.ts", 1);
+
+    await page.click("#code-view .x");
+    expect(await codeViewShows(), "closing the code view leaves just the galaxy").toBeNull();
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journey()?.behaviour), "the journey stays open").toBe("Button");
+    expect(await page.getAttribute("#journey-code", "aria-pressed")).toBe("false");
+    await page.keyboard.press("ArrowLeft");
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep()?.number), "stepping works as before").toBe(1);
+    expect(await codeViewShows()).toBeNull();
+
+    await page.click("#journey-code");
+    await expectCodeViewAt("src/components/Button.tsx", 9);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey() === null, undefined, { timeout: 10_000 });
+    expect(await codeViewShows(), "the code view leaves with the journey").toBeNull();
+    expect(errors).toEqual([]);
+  }, 90_000);
+
   it("marks a step that repeats in a loop next to its function name", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const journeyGalaxy = await serveGalaxy(

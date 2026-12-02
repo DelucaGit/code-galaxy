@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Behaviour } from "../galaxy.js";
+import type { Behaviour, Step } from "../galaxy.js";
 import { createJourneyArcs, type JourneyArcs } from "./journey-arcs.js";
 import { createJourneyPulse } from "./journey-pulse.js";
 import { createJourneyStepControls } from "./journey-step-controls.js";
@@ -21,11 +21,13 @@ export type JourneyStage = {
   clearArea(): { left: number; right: number };
   scene(): THREE.Object3D;
   toScreen(point: THREE.Vector3): ScreenPoint;
+  showStep(step: Step | null): void;
 };
 
 export type JourneyMode = {
   open(behaviour: Behaviour): void;
   close(): void;
+  lineUpAgain(): void;
   isOpen(): boolean;
   starsInTheirPlace(): boolean;
   handleKey(event: KeyboardEvent): boolean;
@@ -104,6 +106,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     stepData.hide();
     const { stepping, arcs } = journey;
     const step = stepping.currentStep();
+    stage.showStep(step ?? null);
     if (!step) {
       stepControls.showNoSteps();
       pulse.hide();
@@ -137,10 +140,17 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     pulse.hide();
     stepData.hide();
     journey = null;
+    stage.showStep(null);
     opacitiesSettled = false;
     element.hidden = true;
     document.body.dataset.mode = "galaxy";
     notify();
+  }
+
+  function lineUpAgain(): void {
+    if (!journey) return;
+    journey.targets = lineUpTargets(journey.lineUp, stage);
+    for (const id of journey.lineUp) away.add(id);
   }
 
   function targetOf(id: string): THREE.Vector3 {
@@ -218,6 +228,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   return {
     open,
     close,
+    lineUpAgain,
     isOpen: () => journey !== null,
     starsInTheirPlace,
     handleKey: (event) => {

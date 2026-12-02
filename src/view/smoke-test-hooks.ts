@@ -63,6 +63,8 @@ export interface SmokeTestHooks extends JourneySmokeTestHooks {
   planetLinePulsesStartAt(id: string): Array<{ pulses: PulseColour; startsAt: "star" | "planet" }>;
   /** The lines (1-based) lit up in the code view, in order, each with its tone; empty when none are. */
   highlightedCodeLines(): Array<{ line: number; tone: "uses" | "used-by" }>;
+  /** The file the open code view shows and its lit-up lines (1-based), or null when the code view is closed. */
+  codeViewShows(): { file: string; lines: number[] } | null;
   /** Each star's position in the 3D layout, by star id. */
   starPositions(): Record<string, [number, number, number]>;
   /** A star's drawn size in the 3D layout, or null when no star has that id. */
