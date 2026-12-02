@@ -48,6 +48,7 @@ export type Step = {
   data?: StepData;
   repeated?: true;
   branch?: Branch;
+  foldedCalls?: string[];
 };
 
 export type StepData = { in: string[]; out: string };
@@ -57,6 +58,7 @@ export type Behaviour = {
   star: string;
   tests: string[];
   journey: Step[];
+  foldedCalls?: string[];
 };
 
 export type Galaxy = {

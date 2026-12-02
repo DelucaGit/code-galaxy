@@ -58,7 +58,7 @@ export function behavioursFoundThroughTests(
         name: called.name,
         star: called.star,
         tests: [],
-        journey: journeyThrough(called.declaration, callsIn(called.declaration), called.star, trailLostRules(appStarOf, neighbourGalaxyOf)),
+        ...journeyThrough(called.declaration, callsIn(called.declaration), called.star, trailLostRules(appStarOf, neighbourGalaxyOf)),
       };
       behaviours.set(key, behaviour);
       if (!behaviour.tests.includes(testCase.name)) behaviour.tests.push(testCase.name);
@@ -115,7 +115,7 @@ export function behavioursFoundThroughEntryPoints(
     .flatMap((file) => {
       const star = appStarOf(file);
       if (star === undefined) return [];
-      return [{ name: star, star, tests: [], journey: journeyThrough(file, firstCallsOf(file), star, trailLostRules(appStarOf, neighbourGalaxyOf)) }];
+      return [{ name: star, star, tests: [], ...journeyThrough(file, firstCallsOf(file), star, trailLostRules(appStarOf, neighbourGalaxyOf)) }];
     })
     .sort((a, b) => b.journey.length - a.journey.length);
 }
@@ -153,11 +153,14 @@ function appFunctionNameOf(expression: Node, appStarOf: AppStarOf): string | und
   return declaration && appStarOf(declaration.getSourceFile()) !== undefined ? functionNameOf(declaration) : undefined;
 }
 
-function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: string, rules: TrailLostRules): Step[] {
+type JourneyWithFoldedCalls = Pick<Behaviour, "journey" | "foldedCalls">;
+
+function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: string, rules: TrailLostRules): JourneyWithFoldedCalls {
   const { appStarOf } = rules;
   const steps: Step[] = [];
+  const foldedIntoFirstStar: string[] = [];
   const onTheWay = new Set<Node>([start]);
-  const walk = (calls: CallExpression[], here: string, branchSoFar?: Branch) => {
+  const walk = (calls: CallExpression[], here: string, folded: string[], branchSoFar?: Branch) => {
     for (const call of calls) {
       if (steps.length >= MAX_JOURNEY_STEPS) break;
       const called = declarationOfCallee(call);
@@ -168,26 +171,37 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
         if (stop) steps.push({ ...stop, ...(branch && { branch }) });
         continue;
       }
-      if (there !== here) {
-        const data = stepDataOf(called);
-        steps.push({
-          from: here,
-          to: there,
-          function: functionNameOf(called)!,
-          line: call.getStartLineNumber(),
-          ...(data && { data }),
-          ...(runsInALoop(call) && { repeated: true }),
-          ...(branch && { branch }),
-        });
-      }
+      const name = functionNameOf(called)!;
+      const step = there === here ? undefined : stepBetween(here, there, name, call, called, branch);
+      if (step) steps.push(step);
+      else folded.push(name);
       if (onTheWay.has(called)) continue;
+      const foldedThere = step ? [] : folded;
       onTheWay.add(called);
-      walk(callsIn(called), there, branch);
+      walk(callsIn(called), there, foldedThere, branch);
       onTheWay.delete(called);
+      if (step) Object.assign(step, withFoldedCalls(foldedThere));
     }
   };
-  walk(firstCalls, firstStar);
-  return steps;
+  walk(firstCalls, firstStar, foldedIntoFirstStar);
+  return { journey: steps, ...withFoldedCalls(foldedIntoFirstStar) };
+}
+
+function stepBetween(here: string, there: string, name: string, call: CallExpression, called: Node, branch: Branch | undefined): Step {
+  const data = stepDataOf(called);
+  return {
+    from: here,
+    to: there,
+    function: name,
+    line: call.getStartLineNumber(),
+    ...(data && { data }),
+    ...(runsInALoop(call) && { repeated: true }),
+    ...(branch && { branch }),
+  };
+}
+
+function withFoldedCalls(foldedCalls: string[]): { foldedCalls?: string[] } {
+  return foldedCalls.length > 0 ? { foldedCalls } : {};
 }
 
 function runsInALoop(call: CallExpression): boolean {

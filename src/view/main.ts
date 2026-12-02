@@ -208,6 +208,7 @@ function drawGalaxy(
     // the selected star, or on the background when the pointer is on a planet's line.
     // Only stars can be selected: clicking a neighbour galaxy does nothing.
     .onNodeClick((star) => {
+      if (journeyMode.isOpen()) return journeyMode.clickStar(star.id);
       if (!journeyMode.starsInTheirPlace() || selectHoveredPlanet()) return;
       if (star.kind !== "neighbour-galaxy") select(star);
     })

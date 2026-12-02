@@ -17,6 +17,9 @@
  * each with a `.line-number` and a `.line-text` of Prism `.token` spans. Lit-up lines have `.is-highlighted`,
  * and their `data-tone` says their colour ("uses" gold, "used-by" blue).
  *
+ * A star opened during a journey is `#journey-star`: a `.journey-star-name` and one `.journey-star-call` per call
+ * folded inside the visit, in run order.
+ *
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
 
@@ -35,6 +38,8 @@ export type JourneyStepState = { number: number; total: number; function: string
 
 export type ArcState = "hidden" | "hinted" | "current" | "travelled";
 
+export type OpenedStar = { star: string; foldedCalls: string[] };
+
 export type JourneyArcLook = {
   state: ArcState;
   opacity: number;
@@ -51,6 +56,7 @@ export interface JourneySmokeTestHooks {
   journeyPulseOnScreen(): ScreenPoint | null;
   journeyTrailLost(): string | null;
   journeyStepData(): string | null;
+  openedStar(): OpenedStar | null;
 }
 
 export interface SmokeTestHooks extends JourneySmokeTestHooks {

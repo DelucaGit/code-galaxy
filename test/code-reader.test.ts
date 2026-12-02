@@ -897,6 +897,7 @@ describe("code reader behaviours", () => {
         name: "src/cli.ts",
         star: "src/cli.ts",
         tests: [],
+        foldedCalls: ["run"],
         journey: [
           { from: "src/cli.ts", to: "src/notes.ts", function: "saveNote", line: 4 },
           { from: "src/notes.ts", to: "src/log.ts", function: "log", line: 2 },
@@ -1014,9 +1015,48 @@ describe("code reader journeys", () => {
 
     expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toMatchObject([
       { from: "src/app.ts", to: "src/parse.ts", function: "parse", line: 9 },
-      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 6 },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 6, foldedCalls: ["write"] },
       { from: "src/store.ts", to: "src/log.ts", function: "log", line: 4 },
       { from: "src/app.ts", to: "src/log.ts", function: "log", line: 7 },
+    ]);
+  });
+
+  it("keeps the calls folded inside each star's visit, in run order, on the step that arrives there", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save } from "./store";',
+        "export function handle(text: string) {",
+        "  const note = clean(text);",
+        "  save(note);",
+        "  return stamp(note);",
+        "}",
+        "function clean(text: string) { return trim(text); }",
+        "const trim = (text: string) => text.trim();",
+        "function stamp(note: string) { return note; }",
+        "",
+      ].join("\n"),
+      "src/store.ts": [
+        "export function save(note: string) {",
+        "  check(note);",
+        "  write(note);",
+        "}",
+        "function check(note: string) { return note.length > 0; }",
+        "const write = (note: string) => check(note);",
+        "",
+      ].join("\n"),
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi"));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([
+      {
+        name: "handle",
+        star: "src/app.ts",
+        tests: ["handles a note"],
+        foldedCalls: ["clean", "trim", "stamp"],
+        journey: [{ from: "src/app.ts", to: "src/store.ts", function: "save", line: 4, data: { in: ["note: string"], out: "void" }, foldedCalls: ["check", "write", "check"] }],
+      },
     ]);
   });
 

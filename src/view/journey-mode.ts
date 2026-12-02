@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Behaviour, Step } from "../galaxy.js";
 import { createJourneyArcs, type JourneyArcs } from "./journey-arcs.js";
+import { createJourneyOpenedStar, foldedCallsOfVisit } from "./journey-opened-star.js";
 import { createJourneyPulse } from "./journey-pulse.js";
 import { createJourneyStepControls } from "./journey-step-controls.js";
 import { createJourneyStepData, stepUnder } from "./journey-step-data.js";
@@ -32,6 +33,7 @@ export type JourneyMode = {
   starsInTheirPlace(): boolean;
   handleKey(event: KeyboardEvent): boolean;
   hoverAt(pointer: ScreenPoint | null): void;
+  clickStar(id: string): void;
   update(elapsedMs: number): void;
   onChange(listener: () => void): void;
   smokeTestHooks(): JourneySmokeTestHooks;
@@ -80,6 +82,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
   const stepControls = createJourneyStepControls(element, closeButton, { previous: () => moveBy(-1), next: () => moveBy(1) });
   const pulse = createJourneyPulse(stage.scene(), document.body);
   const stepData = createJourneyStepData(document.body);
+  const openedStar = createJourneyOpenedStar(document.body);
 
   const notify = () => {
     for (const listener of listeners) listener();
@@ -89,6 +92,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     const lineUp = firstVisitOrder(behaviour).filter((id) => stage.starObject(id));
     const targets = lineUpTargets(lineUp, stage);
     journey?.arcs.remove();
+    openedStar.close();
     const stepping = createJourneyStepping(behaviour.journey);
     const arcs = createJourneyArcs(behaviour.journey, {
       scene: stage.scene(),
@@ -113,6 +117,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     const { stepping, arcs } = journey;
     const step = stepping.currentStep();
     stage.showStep(step ?? null);
+    showOpenedStarAtCurrentStep();
     if (!step) {
       stepControls.showNoSteps();
       pulse.hide();
@@ -126,6 +131,21 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       hasNext: stepping.hasNext(),
     });
     pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function, step.repeated === true, step.trailLost);
+  }
+
+  function clickStar(id: string): void {
+    if (!journey?.lineUp.includes(id)) return;
+    if (openedStar.opened()?.star === id) openedStar.close();
+    else openStar(id);
+  }
+
+  function openStar(id: string): void {
+    if (journey) openedStar.open(id, foldedCallsOfVisit(journey.behaviour, id, journey.stepping.current()));
+  }
+
+  function showOpenedStarAtCurrentStep(): void {
+    const opened = openedStar.opened();
+    if (opened) openStar(opened.star);
   }
 
   function moveBy(steps: number): void {
@@ -145,6 +165,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     journey.arcs.remove();
     pulse.hide();
     stepData.hide();
+    openedStar.close();
     journey = null;
     stage.showStep(null);
     opacitiesSettled = false;
@@ -241,11 +262,13 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       if (!journey) return false;
       const action = KEY_ACTIONS[event.key];
       if (!action) return false;
-      if (action === "close") close();
+      if (action === "close" && openedStar.opened()) openedStar.close();
+      else if (action === "close") close();
       else moveBy(action === "next" ? 1 : -1);
       return true;
     },
     hoverAt,
+    clickStar,
     update,
     onChange: (listener) => listeners.push(listener),
     smokeTestHooks: () => ({
@@ -280,6 +303,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       journeyPulseOnScreen: pulseOnScreen,
       journeyStepData: () => stepData.shown(),
       journeyTrailLost: () => journey?.stepping.currentStep()?.trailLost ?? null,
+      openedStar: () => openedStar.opened(),
     }),
   };
 }
