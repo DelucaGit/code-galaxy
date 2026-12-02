@@ -73,7 +73,6 @@ function typeOf(name: Node): string {
   return typeText(type.isLiteral() ? type.getBaseTypeOfLiteralType() : type);
 }
 
-/** `(email: string, password: string) => Promise<AuthSession>` instead of `typeof login`. */
 function signatureText(signature: Signature, at: Node): string {
   return `(${parameterTexts(signature, at).join(", ")}) => ${typeText(signature.getReturnType())}`;
 }

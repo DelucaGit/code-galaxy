@@ -17,9 +17,6 @@
  * each with a `.line-number` and a `.line-text` of Prism `.token` spans. Lit-up lines have `.is-highlighted`,
  * and their `data-tone` says their colour ("uses" gold, "used-by" blue).
  *
- * A star opened during a journey is `#journey-star`: a `.journey-star-name` and one `.journey-star-call` per call
- * folded inside the visit, in run order.
- *
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
 
@@ -76,7 +73,6 @@ export interface SmokeTestHooks extends JourneySmokeTestHooks {
   planetLinePulsesStartAt(id: string): Array<{ pulses: PulseColour; startsAt: "star" | "planet" }>;
   /** The lines (1-based) lit up in the code view, in order, each with its tone; empty when none are. */
   highlightedCodeLines(): Array<{ line: number; tone: "uses" | "used-by" }>;
-  /** The file the open code view shows and its lit-up lines (1-based), or null when the code view is closed. */
   codeViewShows(): { file: string; lines: number[] } | null;
   /** Each star's position in the 3D layout, by star id. */
   starPositions(): Record<string, [number, number, number]>;

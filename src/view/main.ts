@@ -110,7 +110,6 @@ function setUpVisibilityToggles(
     graph
       .nodeVisibility(isVisible)
       .linkVisibility((connection) => connectionsShown && endVisible(connection.source) && endVisible(connection.target));
-    // Lets the smoke test see the result.
     document.body.dataset.visibleStars = String(graph.graphData().nodes.filter(isVisible).length);
     onChange();
   };
@@ -204,9 +203,6 @@ function drawGalaxy(
     // A dragged star stays under the pointer: the orbit centre catches up with it once it is let go.
     .onNodeDrag(() => (draggingStar = true))
     .onNodeDragEnd(() => (draggingStar = false))
-    // Planets are children of the selected star's 3D object, so the library reports a click on one as a click on
-    // the selected star, or on the background when the pointer is on a planet's line.
-    // Only stars can be selected: clicking a neighbour galaxy does nothing.
     .onNodeClick((star) => {
       if (journeyMode.isOpen()) return journeyMode.clickStar(star.id);
       if (!journeyMode.starsInTheirPlace() || selectHoveredPlanet()) return;

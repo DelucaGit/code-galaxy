@@ -6,7 +6,7 @@ What the config files and README do not say. Commands and scripts live in README
 
 - It drives an installed Chrome or Edge through playwright-core; nothing is downloaded. README.md lists the variables for another browser (`CODE_GALAXY_BROWSER`) or skipping it (`CODE_GALAXY_SKIP_VIEW_TESTS=1`).
 - It runs under software rendering, so it is slow, and slower still when other agents run tests at the same time. `vitest.config.ts` sets the long timeouts; a timeout-only failure that passes when rerun alone is load.
-- New smoke-test hooks and `<body>` state attributes go in `src/view/smoke-test-hooks.ts`, which documents them all; `main.ts` installs them once the layout settles (`body[data-galaxy=ready]`).
+- New smoke-test hooks and `<body>` state attributes go in `src/view/smoke-test-hooks.ts`, where each hook's name and return type say what it reads; `main.ts` installs them once the layout settles (`body[data-galaxy=ready]`).
 
 ## Running the command
 
