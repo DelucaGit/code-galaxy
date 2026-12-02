@@ -1120,17 +1120,28 @@ describe("code reader journeys", () => {
     ]);
   });
 
-  it("ranks behaviours by their number of steps, returns included, largest first", async () => {
+  it("ranks behaviours by their number of calls into another star, largest first, never counting returns or stops", async () => {
     const root = project({
-      "src/a.ts": 'import { b } from "./b";\nexport function small() { return 1; }\nexport function large() { return b(); }\n',
+      "src/a.ts": [
+        'import { b } from "./b";',
+        'import { c } from "./c";',
+        "export function small(done: () => void, pick: Record<string, () => void>) {",
+        "  c();",
+        "  done();",
+        '  pick["x"]!();',
+        "  done();",
+        "}",
+        "export function large() { return b(); }",
+        "",
+      ].join("\n"),
       "src/b.ts": 'import { c } from "./c";\nexport function b() { return c(); }\n',
       "src/c.ts": "export function c() { return 3; }\n",
-      "src/a.test.ts": 'import { it } from "vitest";\nimport { large, small } from "./a";\nit("is small", () => small());\nit("is large", () => large());\n',
+      "src/a.test.ts": 'import { it } from "vitest";\nimport { large, small } from "./a";\nit("is small", () => small(() => {}, {}));\nit("is large", () => large());\n',
     });
 
     const galaxy = await readGalaxyData(root);
 
-    expect(galaxy.behaviours.map((behaviour) => `${behaviour.name} ${behaviour.journey.length}`)).toEqual(["large 4", "small 0"]);
+    expect(galaxy.behaviours.map((behaviour) => `${behaviour.name} ${behaviour.journey.length}`)).toEqual(["large 4", "small 5"]);
   });
 
   it("never follows calls into test code, mocks or test data, and stops at calls going round in a circle", async () => {

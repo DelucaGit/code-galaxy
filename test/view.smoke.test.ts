@@ -690,6 +690,37 @@ describe("galaxy view (smoke)", () => {
     ]);
   }, 60_000);
 
+  it("counts only the calls into another star as a behaviour's steps, never its returns or stops", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const countedGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 2 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "add", line: 2, returns: true },
+              { from: "src/components/Button.tsx", to: "src/components/Button.tsx", function: "done", line: 4, trailLost: "The function is handed in from elsewhere." },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(countedGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(countedGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([
+      { name: "Button", steps: "1 step", tests: '"draws a button"' },
+    ]);
+  }, 60_000);
+
   it("keeps a long behaviour list clear of the colour legend", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const manyBehaviours = await serveGalaxy(

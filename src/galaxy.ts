@@ -62,6 +62,10 @@ export type Behaviour = {
   foldedCalls?: string[];
 };
 
+export function callsIntoAnotherStar(journey: Step[]): number {
+  return journey.filter((step) => !step.returns && !step.trailLost).length;
+}
+
 export type Galaxy = {
   codebase: string;
   stars: Star[];

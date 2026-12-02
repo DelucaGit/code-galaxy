@@ -7,7 +7,7 @@ import {
   type StringLiteral,
   type Symbol as MorphSymbol,
 } from "ts-morph";
-import type { Behaviour, Branch, Step } from "../galaxy.js";
+import { callsIntoAnotherStar, type Behaviour, type Branch, type Step } from "../galaxy.js";
 import { branchOf } from "./branches.js";
 import { stepDataOf } from "./data-flow.js";
 import { stopAtAMethodWithSeveralVersions, stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } from "./trail-lost.js";
@@ -72,7 +72,7 @@ export function behavioursFoundThroughTests(
       if (!behaviour.tests.includes(testCase.name)) behaviour.tests.push(testCase.name);
     }
   }
-  return [...behaviours.values()].sort((a, b) => b.journey.length - a.journey.length);
+  return largestJourneyFirst([...behaviours.values()]);
 }
 
 function testCasesIn(testStar: SourceFile): TestCase[] {
@@ -131,13 +131,17 @@ export function behavioursFoundThroughEntryPoints(
   appStarOf: AppStarOf,
   neighbourGalaxyOf: NeighbourGalaxyOf,
 ): Behaviour[] {
-  return entryPoints
-    .flatMap((file) => {
+  return largestJourneyFirst(
+    entryPoints.flatMap((file) => {
       const star = appStarOf(file);
       if (star === undefined) return [];
       return [{ name: star, star, tests: [], ...journeyThrough(file, firstCallsOf(file), star, trailLostRules(appStarOf, neighbourGalaxyOf)) }];
-    })
-    .sort((a, b) => b.journey.length - a.journey.length);
+    }),
+  );
+}
+
+function largestJourneyFirst(behaviours: Behaviour[]): Behaviour[] {
+  return behaviours.sort((a, b) => callsIntoAnotherStar(b.journey) - callsIntoAnotherStar(a.journey));
 }
 
 function firstCallsOf(entryPoint: SourceFile): CallExpression[] {

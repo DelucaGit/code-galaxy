@@ -1,4 +1,4 @@
-import type { Behaviour } from "../galaxy.js";
+import { callsIntoAnotherStar, type Behaviour } from "../galaxy.js";
 
 export function createBehaviourList(element: HTMLElement, behaviours: Behaviour[], onPick: (behaviour: Behaviour) => void): void {
   element.hidden = behaviours.length === 0;
@@ -21,7 +21,7 @@ function behaviourItem(behaviour: Behaviour, onPick: (behaviour: Behaviour) => v
   name.textContent = behaviour.name;
   const steps = document.createElement("span");
   steps.className = "behaviour-steps";
-  steps.textContent = stepCount(behaviour.journey.length);
+  steps.textContent = stepCount(callsIntoAnotherStar(behaviour.journey));
   title.append(name, steps);
   const tests = document.createElement("span");
   tests.className = "behaviour-tests";
