@@ -1003,6 +1003,42 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
+  it("marks a step that repeats in a loop next to its function name", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, repeated: true },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() !== null, undefined, { timeout: 15_000 });
+    const currentStep = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep());
+
+    expect(await currentStep()).toEqual({ number: 1, total: 2, function: "add", repeated: true });
+    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse says the call repeats", timeout: 10_000 }).toBe("add ↻ repeats");
+
+    await page.keyboard.press("ArrowRight");
+    expect(await currentStep()).toEqual({ number: 2, total: 2, function: "Button" });
+    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "a single call carries only its name", timeout: 10_000 }).toBe("Button");
+  }, 60_000);
+
   it("draws a sun even when it is the only star", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const loneSun = await serveGalaxy(
