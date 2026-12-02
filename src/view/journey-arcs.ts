@@ -68,7 +68,7 @@ function createArc(step: Step, stage: ArcStage): JourneyArc {
     line,
     colour,
     state: "hidden",
-    curve: () => arcCurve(stage.positionOf(step.from), stage.positionOf(step.to), stage.up(), "above"),
+    curve: () => arcCurve(stage.positionOf(step.from), stage.positionOf(step.to), stage.up(), step.returns ? "below" : "above"),
     opacity: () => material.opacity,
   };
 }

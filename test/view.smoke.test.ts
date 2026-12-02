@@ -792,7 +792,7 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
-  it("steps through a journey one step at a time, building up the road travelled", async (context) => {
+  it("steps through a journey one step at a time, building up the road travelled, with calls above the stars and returns below", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const journeyGalaxy = await serveGalaxy(
       {
@@ -804,7 +804,7 @@ describe("galaxy view (smoke)", () => {
             tests: ["draws a button"],
             journey: [
               { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
-              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "add", line: 9, returns: true },
               { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
             ],
           },
@@ -824,11 +824,11 @@ describe("galaxy view (smoke)", () => {
 
     const currentStep = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep());
     const arcStates = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs().map((arc) => arc.state));
-    const expectStep = async (number: number, functionName: string, states: string[]) => {
-      expect(await currentStep()).toEqual({ number, total: 3, function: functionName });
+    const expectStep = async (number: number, functionName: string, states: string[], pulseLabel = functionName) => {
+      expect(await currentStep()).toMatchObject({ number, total: 3, function: functionName });
       expect(await page.textContent("#journey .journey-counter")).toBe(`Step ${number} of 3`);
       expect(await arcStates()).toEqual(states);
-      await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse carries the function's name" }).toBe(functionName);
+      await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse carries the function's name" }).toBe(pulseLabel);
     };
 
     await expectStep(1, "add", ["current", "hinted", "hidden"]);
@@ -836,7 +836,8 @@ describe("galaxy view (smoke)", () => {
     expect((await currentStep())?.number, "nothing plays by itself").toBe(1);
 
     await page.keyboard.press("ArrowRight");
-    await expectStep(2, "Button", ["travelled", "current", "hinted"]);
+    await expectStep(2, "add", ["travelled", "current", "hinted"], "← add");
+    expect(await currentStep(), "a return is a step of its own").toEqual({ number: 2, total: 3, function: "add", returns: true });
 
     await expect
       .poll(
@@ -867,11 +868,13 @@ describe("galaxy view (smoke)", () => {
     ];
     for (const [index, [from, to]] of journeySteps.entries()) {
       const ends = await Promise.all([from!, to!].map((id) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id)!, id)));
-      expect(arcs[index]!.middleOnScreen.y, `the call ${from} -> ${to} arcs above the line of stars`).toBeLessThan(Math.min(ends[0]!.y, ends[1]!.y) - 10);
+      const middle = arcs[index]!.middleOnScreen.y;
+      if (index === 1) expect(middle, `the return ${from} -> ${to} arcs below the line of stars`).toBeGreaterThan(Math.max(ends[0]!.y, ends[1]!.y) + 10);
+      else expect(middle, `the call ${from} -> ${to} arcs above the line of stars`).toBeLessThan(Math.min(ends[0]!.y, ends[1]!.y) - 10);
     }
 
     await page.keyboard.press("ArrowLeft");
-    await expectStep(2, "Button", ["travelled", "current", "hinted"]);
+    await expectStep(2, "add", ["travelled", "current", "hinted"], "← add");
     await page.click("#journey-previous");
     await expectStep(1, "add", ["current", "hinted", "hidden"]);
     expect(await page.isDisabled("#journey-previous"), "there is no step before the first").toBe(true);
@@ -936,7 +939,7 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
-  it("lets the code view follow a journey, lighting up the line of each call", async (context) => {
+  it("lets the code view follow a journey, lighting up the line of each call and, on a return, the line of the call it goes back to", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const journeyGalaxy = await serveGalaxy(
       {
@@ -949,6 +952,7 @@ describe("galaxy view (smoke)", () => {
             journey: [
               { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
               { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 1 },
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "Button", line: 1, returns: true },
               { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
             ],
           },
@@ -985,9 +989,12 @@ describe("galaxy view (smoke)", () => {
     await page.keyboard.press("ArrowRight");
     await expectCodeViewAt("src/lib/math.ts", 1);
     await page.click("#journey-next");
+    await expectCodeViewAt("src/lib/math.ts", 1);
+    await page.click("#journey-next");
     await expectCodeViewAt("src/components/Button.tsx", 8);
     await page.keyboard.press("ArrowLeft");
     await expectCodeViewAt("src/lib/math.ts", 1);
+    await page.keyboard.press("ArrowLeft");
 
     await page.click("#code-view .x");
     expect(await codeViewShows(), "closing the code view leaves just the galaxy").toBeNull();
@@ -1186,6 +1193,7 @@ describe("galaxy view (smoke)", () => {
             journey: [
               { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, foldedCalls: ["round", "clamp"] },
               { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2, foldedCalls: ["render"] },
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "Button", line: 2, returns: true },
               { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
             ],
           },
@@ -1226,6 +1234,12 @@ describe("galaxy view (smoke)", () => {
     expect((await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journey()))?.behaviour, "Esc closes only the star").toBe("Button");
     expect(await stepNumber()).toBe(2);
 
+    await page.keyboard.press("ArrowRight");
+    await clickStarOn(page, "src/lib/math.ts");
+    await expect.poll(openedStar, { message: "a return goes back to the visit it left", timeout: 10_000 }).toEqual({ star: "src/lib/math.ts", foldedCalls: ["round", "clamp"] });
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     await clickStarOn(page, "src/components/Button.tsx");
     await expect.poll(openedStar, { message: "the first star's own visit", timeout: 10_000 }).toEqual({ star: "src/components/Button.tsx", foldedCalls: ["setUp"] });

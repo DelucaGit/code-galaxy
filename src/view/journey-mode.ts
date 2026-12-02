@@ -130,7 +130,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       hasPrevious: stepping.hasPrevious(),
       hasNext: stepping.hasNext(),
     });
-    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, step.function, step.repeated === true, step.trailLost);
+    pulse.travelAlong(arcs.arcs[stepping.current()]!.curve, pulseLabelOf(step), step.repeated === true, step.trailLost);
   }
 
   function clickStar(id: string): void {
@@ -290,6 +290,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
           total: journey!.stepping.steps.length,
           function: step.function,
           ...(step.repeated && { repeated: true }),
+          ...(step.returns && { returns: true }),
         };
       },
       journeyArcs: () =>
@@ -306,6 +307,10 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
       openedStar: () => openedStar.opened(),
     }),
   };
+}
+
+function pulseLabelOf(step: Step): string {
+  return step.returns ? `← ${step.function}` : step.function;
 }
 
 function lineUpTargets(lineUp: string[], stage: JourneyStage): Map<string, THREE.Vector3> {

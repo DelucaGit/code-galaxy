@@ -49,6 +49,7 @@ export type Step = {
   repeated?: true;
   branch?: Branch;
   foldedCalls?: string[];
+  returns?: true;
 };
 
 export type StepData = { in: string[]; out: string };

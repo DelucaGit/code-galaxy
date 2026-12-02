@@ -26,6 +26,8 @@ _Avoid_: trace, path, flow
 
 **Step**: One hop in a journey, from one star to another. The user steps forward and back through a journey; nothing moves on its own.
 
+**Return**: A step back to the star that made a call, once the called function has finished. Calls arc above the line of stars, returns below. A call into a neighbour galaxy, or a stop where the trail is lost, has no return.
+
 **Branch**: A place where a journey splits (`if`, `switch`, `? :`). Its paths have their own colour and are marked with their condition.
 
 **Entry point**: A star that the framework or runtime calls from the outside, e.g. a Next.js page or an API route, or the file named in `main`/`bin` in `package.json`. It is where the flow begins. Usually no other star has connections into it, but it can (a layout may import another layout); what makes it an entry point is that something outside the codebase calls it. Looks different from ordinary stars.

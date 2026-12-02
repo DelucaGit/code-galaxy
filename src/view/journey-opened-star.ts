@@ -9,9 +9,9 @@ export type JourneyOpenedStar = {
 
 export function foldedCallsOfVisit(behaviour: Behaviour, star: string, current: number): string[] {
   const visits = [
-    { star: behaviour.star, foldedCalls: behaviour.foldedCalls },
-    ...behaviour.journey.map((step) => ({ star: step.to, foldedCalls: step.foldedCalls })),
-  ].map((visit, index) => ({ ...visit, stepIndex: index - 1 }));
+    { star: behaviour.star, foldedCalls: behaviour.foldedCalls, stepIndex: -1 },
+    ...behaviour.journey.flatMap((step, stepIndex) => (step.returns ? [] : [{ star: step.to, foldedCalls: step.foldedCalls, stepIndex }])),
+  ];
   const visitsToStar = visits.filter((visit) => visit.star === star);
   const latestReached = visitsToStar.filter((visit) => visit.stepIndex <= current).at(-1);
   return (latestReached ?? visitsToStar[0])?.foldedCalls ?? [];

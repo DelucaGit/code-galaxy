@@ -28,7 +28,7 @@ export function createJourneyCodeFollower(
   }
 
   function showStep(): void {
-    const star = current && starOf(current.from);
+    const star = current && starOf(current.returns ? current.to : current.from);
     if (!current || !star) {
       codeView.hide();
       return;

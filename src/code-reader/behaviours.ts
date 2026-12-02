@@ -175,12 +175,14 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
       const step = there === here ? undefined : stepBetween(here, there, name, call, called, branch);
       if (step) steps.push(step);
       else folded.push(name);
-      if (onTheWay.has(called)) continue;
-      const foldedThere = step ? [] : folded;
-      onTheWay.add(called);
-      walk(callsIn(called), there, foldedThere, branch);
-      onTheWay.delete(called);
-      if (step) Object.assign(step, withFoldedCalls(foldedThere));
+      if (!onTheWay.has(called)) {
+        const foldedThere = step ? [] : folded;
+        onTheWay.add(called);
+        walk(callsIn(called), there, foldedThere, branch);
+        onTheWay.delete(called);
+        if (step) Object.assign(step, withFoldedCalls(foldedThere));
+      }
+      if (step) steps.push(returnFrom(step));
     }
   };
   walk(firstCalls, firstStar, foldedIntoFirstStar);
@@ -198,6 +200,10 @@ function stepBetween(here: string, there: string, name: string, call: CallExpres
     ...(runsInALoop(call) && { repeated: true }),
     ...(branch && { branch }),
   };
+}
+
+function returnFrom({ from, to, function: name, line, data, branch }: Step): Step {
+  return { from: to, to: from, function: name, line, ...(data && { data }), ...(branch && { branch }), returns: true };
 }
 
 function withFoldedCalls(foldedCalls: string[]): { foldedCalls?: string[] } {

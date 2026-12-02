@@ -890,7 +890,7 @@ describe("code reader behaviours", () => {
       "src/log.ts": "export function log(text: string) { console.log(text); }\n",
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours).toMatchObject([
       {
@@ -919,7 +919,7 @@ describe("code reader behaviours", () => {
       "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport function loadNotes() { return []; }\n",
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours).toMatchObject([
       {
@@ -982,6 +982,8 @@ describe("code reader behaviours", () => {
   });
 });
 
+const journeyOf = (galaxy: Galaxy, name: string) => galaxy.behaviours.find((behaviour) => behaviour.name === name)?.journey;
+
 describe("code reader journeys", () => {
   it("follows a behaviour's calls through the real code, one step per hop to another star, in the order the calls are written", async () => {
     const root = project({
@@ -1011,7 +1013,7 @@ describe("code reader journeys", () => {
       "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi"));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toMatchObject([
       { from: "src/app.ts", to: "src/parse.ts", function: "parse", line: 9 },
@@ -1019,6 +1021,41 @@ describe("code reader journeys", () => {
       { from: "src/store.ts", to: "src/log.ts", function: "log", line: 4 },
       { from: "src/app.ts", to: "src/log.ts", function: "log", line: 7 },
     ]);
+  });
+
+  it("goes back to the calling star once a followed call finishes, as a return step, but never back from a package or a stop", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save } from "./store";',
+        'import { log } from "./log";',
+        'import { format } from "date-fns";',
+        "export function handle(note: string, done: () => void) {",
+        "  if (note) save(note);",
+        "  format(new Date(), note);",
+        "  done();",
+        "  log(note);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/store.ts": 'import { log } from "./log";\nexport function save(note: string): number {\n  log(note);\n  return 1;\n}\n',
+      "src/log.ts": "export function log(note: string) { console.log(note); }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi", () => {}));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const ifBranch = { star: "src/app.ts", line: 5, path: 0, condition: "note" };
+    expect(journeyOf(galaxy, "handle")?.map((step) => ({ ...step, data: undefined, trailLost: undefined }))).toEqual([
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 5, branch: ifBranch },
+      { from: "src/store.ts", to: "src/log.ts", function: "log", line: 3, branch: ifBranch },
+      { from: "src/log.ts", to: "src/store.ts", function: "log", line: 3, branch: ifBranch, returns: true },
+      { from: "src/store.ts", to: "src/app.ts", function: "save", line: 5, branch: ifBranch, returns: true },
+      { from: "src/app.ts", to: "pkg:date-fns", function: "format", line: 6 },
+      { from: "src/app.ts", to: "src/app.ts", function: "done", line: 7 },
+      { from: "src/app.ts", to: "src/log.ts", function: "log", line: 8 },
+      { from: "src/log.ts", to: "src/app.ts", function: "log", line: 8, returns: true },
+    ]);
+    expect(journeyOf(galaxy, "handle")?.[3]?.data, "a return carries the data of its call").toEqual({ in: ["note: string"], out: "number" });
   });
 
   it("keeps the calls folded inside each star's visit, in run order, on the step that arrives there", async () => {
@@ -1047,7 +1084,7 @@ describe("code reader journeys", () => {
       "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi"));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours).toEqual([
       {
@@ -1060,7 +1097,7 @@ describe("code reader journeys", () => {
     ]);
   });
 
-  it("ranks behaviours by their number of steps, largest first", async () => {
+  it("ranks behaviours by their number of steps, returns included, largest first", async () => {
     const root = project({
       "src/a.ts": 'import { b } from "./b";\nexport function small() { return 1; }\nexport function large() { return b(); }\n',
       "src/b.ts": 'import { c } from "./c";\nexport function b() { return c(); }\n',
@@ -1070,7 +1107,7 @@ describe("code reader journeys", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(galaxy.behaviours.map((behaviour) => `${behaviour.name} ${behaviour.journey.length}`)).toEqual(["large 2", "small 0"]);
+    expect(galaxy.behaviours.map((behaviour) => `${behaviour.name} ${behaviour.journey.length}`)).toEqual(["large 4", "small 0"]);
   });
 
   it("never follows calls into test code, mocks or test data, and stops at calls going round in a circle", async () => {
@@ -1092,7 +1129,7 @@ describe("code reader journeys", () => {
       "src/ping.test.ts": 'import { it } from "vitest";\nimport { ping } from "./ping";\nit("plays ping pong", () => ping(2));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours).toMatchObject([
       {
@@ -1130,7 +1167,7 @@ describe("code reader journeys", () => {
       "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle("notes.json"));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toEqual([
       { from: "src/app.ts", to: "src/notes.ts", function: "readNotes", line: 5, data: { in: ["path: string", "limit?: number"], out: "Promise<Note[]>" } },
@@ -1165,7 +1202,7 @@ describe("code reader journeys", () => {
       "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle([]));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey?.map((step) => ({ ...step, data: undefined }))).toEqual([
       { from: "src/app.ts", to: "src/store.ts", function: "save", line: 3, repeated: true },
@@ -1216,7 +1253,7 @@ describe("code reader journeys", () => {
       "src/route.test.ts": 'import { it } from "vitest";\nimport { route } from "./route";\nit("routes an action", () => route("new", 1));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     const ifBranch = { star: "src/route.ts", line: 5 };
     const switchBranch = { star: "src/route.ts", line: 10 };
@@ -1234,8 +1271,6 @@ describe("code reader journeys", () => {
 });
 
 describe("code reader trail lost", () => {
-  const journeyOf = (galaxy: Galaxy, name: string) => galaxy.behaviours.find((behaviour) => behaviour.name === name)?.journey;
-
   it("ends a call into a package with a final step to that package's neighbour galaxy, never following it further", async () => {
     const root = project({
       "src/notes.ts": [
@@ -1253,7 +1288,7 @@ describe("code reader trail lost", () => {
       "src/notes.test.ts": 'import { it } from "vitest";\nimport { stamp } from "./notes";\nit("stamps a note", () => stamp("hi"));\n',
     });
 
-    const galaxy = await readGalaxyData(root);
+    const galaxy = withoutReturns(await readGalaxyData(root));
 
     expect(journeyOf(galaxy, "stamp")).toEqual([
       { from: "src/notes.ts", to: "pkg:date-fns", function: "format", line: 5 },
@@ -1311,6 +1346,10 @@ describe("code reader trail lost", () => {
     expect(journeyOf(galaxy, "tidy")).toEqual([]);
   });
 });
+
+function withoutReturns(galaxy: Galaxy): Galaxy {
+  return { ...galaxy, behaviours: galaxy.behaviours.map((behaviour) => ({ ...behaviour, journey: behaviour.journey.filter((step) => !step.returns) })) };
+}
 
 function byName<T extends { name: string }>(items: T[]): T[] {
   return [...items].sort((a, b) => a.name.localeCompare(b.name));
