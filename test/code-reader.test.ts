@@ -1291,6 +1291,31 @@ describe("code reader journeys", () => {
       { from: "src/route.ts", to: "src/log.ts", function: "warn", line: 17, branch: { ...conditionalBranch, path: 1, condition: "else" } },
     ]);
   });
+
+  it("makes an else-if chain one branch, with one path per arm", async () => {
+    const root = project({
+      "src/route.ts": [
+        'import { create, remove, show } from "./notes";',
+        "export function route(action: string) {",
+        '  if (action === "new") create();',
+        '  else if (action === "delete") remove();',
+        "  else show();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/notes.ts": "export function create() { return 1; }\nexport function remove() { return 2; }\nexport function show() { return 3; }\n",
+      "src/route.test.ts": 'import { it } from "vitest";\nimport { route } from "./route";\nit("routes an action", () => route("new"));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    const chain = { star: "src/route.ts", line: 3 };
+    expect(journeyOf(galaxy, "route")?.map((step) => step.branch)).toEqual([
+      { ...chain, path: 0, condition: 'action === "new"' },
+      { ...chain, path: 1, condition: 'action === "delete"' },
+      { ...chain, path: 2, condition: "else" },
+    ]);
+  });
 });
 
 describe("code reader trail lost", () => {
