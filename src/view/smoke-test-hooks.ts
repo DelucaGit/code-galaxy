@@ -45,6 +45,7 @@ export type JourneyArcLook = {
 
 export interface JourneySmokeTestHooks {
   journey(): JourneyState | null;
+  backInGalaxyMode(): boolean;
   starsAwayFromTheirPlace(): string[];
   journeyStep(): JourneyStepState | null;
   journeyArcs(): JourneyArcLook[];

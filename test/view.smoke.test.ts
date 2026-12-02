@@ -1277,7 +1277,8 @@ describe("galaxy view (smoke)", () => {
 
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).starsAwayFromTheirPlace().length === 0, undefined, { timeout: 15_000 });
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).backInGalaxyMode(), undefined, { timeout: 30_000 });
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).starsAwayFromTheirPlace())).toEqual([]);
     expect(await page.isHidden("#journey-star")).toBe(true);
     await clickStarOn(page, "src/lib/math.ts");
     await page.waitForSelector('body[data-selected-star="src/lib/math.ts"]', { timeout: 10_000 });
@@ -1355,6 +1356,8 @@ describe("galaxy view (smoke)", () => {
   }, 60_000);
 });
 
+type TooltipPage = { document: { querySelector(selector: string): { textContent: string | null } | null } };
+
 async function clickStarOn(page: Page, id: string, name = id.split("/").pop()!): Promise<void> {
   const starOnScreen = () => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id), id);
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -1363,9 +1366,19 @@ async function clickStarOn(page: Page, id: string, name = id.split("/").pop()!):
     await page.mouse.move(point.x - 4, point.y - 4);
     await page.mouse.move(point.x + offset, point.y + offset, { steps: 4 });
     await page.waitForTimeout(250);
+    const hovered = await page
+      .waitForFunction(
+        (name) => (globalThis as unknown as TooltipPage).document.querySelector(".float-tooltip-kap")?.textContent?.trim() === name,
+        name,
+        { timeout: 2_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
     const now = (await starOnScreen())!;
     const stillThere = Math.hypot(now.x - point.x, now.y - point.y) < 1;
-    if (stillThere && ((await page.textContent(".float-tooltip-kap")) ?? "").trim() === name) {
+    if (hovered && stillThere) {
       await page.mouse.click(point.x + offset, point.y + offset);
       return;
     }

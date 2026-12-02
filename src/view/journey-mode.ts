@@ -274,6 +274,7 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     smokeTestHooks: () => ({
       journey: (): JourneyState | null =>
         journey && { behaviour: journey.behaviour.name, lineUp: [...journey.lineUp], settled: isSettled() },
+      backInGalaxyMode: starsInTheirPlace,
       starsAwayFromTheirPlace: () =>
         stage
           .starIds()
