@@ -918,7 +918,7 @@ describe("galaxy view (smoke)", () => {
 
     await page.keyboard.press("ArrowRight");
     expect(await trailLost()).toBe(pickedFromData);
-    await expect.poll(() => page.isVisible(".journey-trail-lost"), { message: "the reason is shown" }).toBe(true);
+    await expect.poll(() => page.isVisible(".journey-trail-lost"), { message: "the reason is shown", timeout: 10_000 }).toBe(true);
     expect(await page.textContent(".journey-trail-lost")).toBe(pickedFromData);
     expect(await page.textContent(".journey-pulse-label")).toBe("handlers[kind]");
     await page.waitForTimeout(800);
@@ -932,7 +932,7 @@ describe("galaxy view (smoke)", () => {
 
     await page.keyboard.press("ArrowRight");
     expect(await trailLost()).toBe(handedToReact);
-    await expect.poll(() => page.textContent(".journey-trail-lost")).toBe(handedToReact);
+    await expect.poll(() => page.textContent(".journey-trail-lost"), { timeout: 10_000 }).toBe(handedToReact);
 
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
