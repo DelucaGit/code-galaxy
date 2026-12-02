@@ -1240,6 +1240,41 @@ describe("code reader journeys", () => {
     ]);
   });
 
+  it("never lets a journey grow past 1000 steps, returns included", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save } from "./store";',
+        'import { write } from "./disk";',
+        "export function handle() {",
+        "  write();",
+        ...Array.from({ length: 300 }, () => "  save();"),
+        "}",
+        "",
+      ].join("\n"),
+      "src/store.ts": 'import { write } from "./disk";\nexport function save() { write(); }\n',
+      "src/disk.ts": "export function write() { return 1; }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles", () => handle());\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "handle")!.length).toBeLessThanOrEqual(1000);
+  });
+
+  it("keeps the work bounded when one star's own functions call each other many times over", async () => {
+    const helpers = Array.from({ length: 13 }, (_, depth) =>
+      depth === 12 ? `function helper12() { return 1; }` : `function helper${depth}() { helper${depth + 1}(); helper${depth + 1}(); }`,
+    );
+    const root = project({
+      "src/app.ts": ["export function handle() { helper0(); }", ...helpers, ""].join("\n"),
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles", () => handle());\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours[0]!.foldedCalls!.length).toBeLessThanOrEqual(1000);
+  });
+
   it("marks the return from a repeated call as repeated too", async () => {
     const root = project({
       "src/app.ts": 'import { save } from "./store";\nexport function handle(notes: string[]) {\n  notes.forEach((note) => save(note));\n}\n',

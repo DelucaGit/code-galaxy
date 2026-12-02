@@ -23,7 +23,9 @@ const SKIPPED_TEST_FUNCTIONS = new Set(["xit", "xtest", "xdescribe"]);
 const TEST_SUPPORT_FOLDER = /(^|\/)(tests?|__tests__|__mocks__|mocks|__fixtures__|fixtures)\//;
 const TEST_SUPPORT_FILE = /\.(mocks?|fixtures?)\.[^/]+$/;
 
-const MAX_JOURNEY_STEPS = 1000;
+const MAX_JOURNEY_SIZE = 1000;
+
+const ROOM_FOR_A_CALL_AND_ITS_RETURN = 2;
 
 const ARRAY_METHODS_THAT_REPEAT = new Set([
   "map",
@@ -178,27 +180,32 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
   const steps: Step[] = [];
   const foldedIntoFirstStar: string[] = [];
   const onTheWay = new Set<Node>([start]);
-  const walk = (calls: CallExpression[], here: string, folded: string[], branchSoFar?: Branch) => {
+  let roomLeft = MAX_JOURNEY_SIZE;
+  const walk = (calls: CallExpression[], here: string, foldedHere: string[], branchSoFar?: Branch) => {
     for (const call of calls) {
-      if (steps.length >= MAX_JOURNEY_STEPS) break;
+      if (roomLeft < ROOM_FOR_A_CALL_AND_ITS_RETURN) break;
       const called = declarationOfCallee(call);
       const there = called && appStarOf(called.getSourceFile());
       const branch = branchOf(call, here) ?? branchSoFar;
       if (!called || there === undefined) {
         const stop = stopWhereTheTrailIsLost(call, here, rules);
-        if (stop) steps.push({ ...stop, ...(branch && { branch }) });
+        if (stop) {
+          steps.push({ ...stop, ...(branch && { branch }) });
+          roomLeft--;
+        }
         continue;
       }
       const name = functionNameOf(called)!;
       const step = there === here ? undefined : stepBetween(here, there, name, call, called, branch);
       if (step) steps.push(step);
-      else folded.push(name);
+      else foldedHere.push(name);
+      roomLeft -= step ? ROOM_FOR_A_CALL_AND_ITS_RETURN : 1;
       if (!onTheWay.has(called)) {
-        const foldedThere = step ? [] : folded;
+        const foldedInCalledStar = step ? [] : foldedHere;
         onTheWay.add(called);
-        walk(callsIn(called), there, foldedThere, branch);
+        walk(callsIn(called), there, foldedInCalledStar, branch);
         onTheWay.delete(called);
-        if (step) Object.assign(step, withFoldedCalls(foldedThere));
+        if (step) Object.assign(step, withFoldedCalls(foldedInCalledStar));
       }
       if (step) steps.push(returnFrom(step));
     }
