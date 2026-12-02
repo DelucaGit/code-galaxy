@@ -882,6 +882,60 @@ describe("galaxy view (smoke)", () => {
     expect(errors).toEqual([]);
   }, 90_000);
 
+  it("shows the data going in and coming back while a step's arc or pulse is hovered", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, data: { in: ["a: number", "b: number"], out: "number" } },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    const shownStepData = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStepData());
+    const moveAway = () => page.mouse.move(1250, 780, { steps: 3 });
+
+    expect(await shownStepData(), "the picture stays calm until a step is hovered").toBeNull();
+    const firstArc = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs()))[0]!.middleOnScreen;
+    await page.mouse.move(firstArc.x - 4, firstArc.y - 4);
+    await page.mouse.move(firstArc.x, firstArc.y, { steps: 4 });
+    await expect.poll(shownStepData, { message: "hovering a step's arc shows its data" }).toBe("a: number, b: number → number");
+    expect(await page.textContent(".journey-step-data")).toBe("a: number, b: number → number");
+
+    await moveAway();
+    await expect.poll(shownStepData, { message: "moving away hides the data again" }).toBeNull();
+    expect(await page.isHidden(".journey-step-data")).toBe(true);
+
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(1000);
+    const pulse = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyPulseOnScreen()))!;
+    await page.mouse.move(pulse.x - 4, pulse.y - 4);
+    await page.mouse.move(pulse.x, pulse.y, { steps: 4 });
+    await expect.poll(shownStepData, { message: "hovering the pulse shows its step's data, or says there is none" }).toBe("No type information for this step");
+
+    await page.keyboard.press("Escape");
+    await expect.poll(shownStepData, { message: "the data leaves with the journey" }).toBeNull();
+    expect(errors).toEqual([]);
+  }, 90_000);
+
   it("gives each path of a branch its own colour and a label with its condition", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const split = { star: "src/components/Button.tsx", line: 7 };

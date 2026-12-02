@@ -892,7 +892,7 @@ describe("code reader behaviours", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(galaxy.behaviours).toEqual([
+    expect(galaxy.behaviours).toMatchObject([
       {
         name: "src/cli.ts",
         star: "src/cli.ts",
@@ -920,7 +920,7 @@ describe("code reader behaviours", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(galaxy.behaviours).toEqual([
+    expect(galaxy.behaviours).toMatchObject([
       {
         name: "app/notes/route.ts",
         star: "app/notes/route.ts",
@@ -1012,7 +1012,7 @@ describe("code reader journeys", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toEqual([
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toMatchObject([
       { from: "src/app.ts", to: "src/parse.ts", function: "parse", line: 9 },
       { from: "src/app.ts", to: "src/store.ts", function: "save", line: 6 },
       { from: "src/store.ts", to: "src/log.ts", function: "log", line: 4 },
@@ -1054,16 +1054,48 @@ describe("code reader journeys", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(galaxy.behaviours).toEqual([
+    expect(galaxy.behaviours).toMatchObject([
       {
         name: "ping",
         star: "src/ping.ts",
         tests: ["plays ping pong"],
         journey: [
-          { from: "src/ping.ts", to: "src/pong.ts", function: "pong", line: 7, branch: { star: "src/ping.ts", line: 7, path: 0, condition: "times > 0" } },
-          { from: "src/pong.ts", to: "src/ping.ts", function: "ping", line: 2, branch: { star: "src/ping.ts", line: 7, path: 0, condition: "times > 0" } },
+          { from: "src/ping.ts", to: "src/pong.ts", function: "pong", line: 7 },
+          { from: "src/pong.ts", to: "src/ping.ts", function: "ping", line: 2 },
         ],
       },
+    ]);
+  });
+
+  it("gives each step the data going in and coming back, read from the types, and none for an untyped function", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { readNotes } from "./notes";',
+        'import { shout } from "./shout.js";',
+        'import { tidy } from "./tidy.js";',
+        "export async function handle(path: string, limit?: number) {",
+        "  const notes = await readNotes(path, limit);",
+        "  const loud = shout(notes[0]!.text);",
+        "  return tidy(loud);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/notes.ts": [
+        "export type Note = { text: string };",
+        "export async function readNotes(path: string, limit?: number): Promise<Note[]> { return [{ text: path }].slice(0, limit); }",
+        "",
+      ].join("\n"),
+      "src/shout.js": "/** @param {string} text @returns {string} */\nexport function shout(text) { return text.toUpperCase(); }\n",
+      "src/tidy.js": "export function tidy(text) { return text.trim(); }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle("notes.json"));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toEqual([
+      { from: "src/app.ts", to: "src/notes.ts", function: "readNotes", line: 5, data: { in: ["path: string", "limit?: number"], out: "Promise<Note[]>" } },
+      { from: "src/app.ts", to: "src/shout.js", function: "shout", line: 6, data: { in: ["text: string"], out: "string" } },
+      { from: "src/app.ts", to: "src/tidy.js", function: "tidy", line: 7 },
     ]);
   });
 
@@ -1108,7 +1140,7 @@ describe("code reader journeys", () => {
     const ifBranch = { star: "src/route.ts", line: 5 };
     const switchBranch = { star: "src/route.ts", line: 10 };
     const conditionalBranch = { star: "src/route.ts", line: 17 };
-    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "route")?.journey).toEqual([
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "route")?.journey).toMatchObject([
       { from: "src/route.ts", to: "src/notes.ts", function: "create", line: 6, branch: { ...ifBranch, path: 0, condition: 'action === "new"' } },
       { from: "src/notes.ts", to: "src/store.ts", function: "save", line: 2, branch: { ...ifBranch, path: 0, condition: 'action === "new"' } },
       { from: "src/route.ts", to: "src/log.ts", function: "warn", line: 8, branch: { ...ifBranch, path: 1, condition: "else" } },

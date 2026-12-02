@@ -9,6 +9,7 @@ import {
 } from "ts-morph";
 import type { Behaviour, Branch, Step } from "../galaxy.js";
 import { branchOf } from "./branches.js";
+import { stepDataOf } from "./data-flow.js";
 
 const TEST_CASE_FUNCTIONS = new Set(["it", "test"]);
 
@@ -128,7 +129,15 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
       if (!called || there === undefined) continue;
       const branch = branchOf(call, here) ?? branchSoFar;
       if (there !== here) {
-        steps.push({ from: here, to: there, function: functionNameOf(called)!, line: call.getStartLineNumber(), ...(branch && { branch }) });
+        const data = stepDataOf(called);
+        steps.push({
+          from: here,
+          to: there,
+          function: functionNameOf(called)!,
+          line: call.getStartLineNumber(),
+          ...(data && { data }),
+          ...(branch && { branch }),
+        });
       }
       if (onTheWay.has(called)) continue;
       onTheWay.add(called);
