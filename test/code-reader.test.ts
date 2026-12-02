@@ -1240,6 +1240,21 @@ describe("code reader journeys", () => {
     ]);
   });
 
+  it("marks the return from a repeated call as repeated too", async () => {
+    const root = project({
+      "src/app.ts": 'import { save } from "./store";\nexport function handle(notes: string[]) {\n  notes.forEach((note) => save(note));\n}\n',
+      "src/store.ts": "export function save(note: string) { return note; }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle([]));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "handle")?.map(({ function: name, returns, repeated }) => ({ name, returns, repeated }))).toEqual([
+      { name: "save", returns: undefined, repeated: true },
+      { name: "save", returns: true, repeated: true },
+    ]);
+  });
+
   it("keeps the calls on every path of a branch, each marked with its branch, its path and the condition of that path", async () => {
     const root = project({
       "src/route.ts": [

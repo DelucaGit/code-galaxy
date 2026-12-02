@@ -220,8 +220,8 @@ function stepBetween(here: string, there: string, name: string, call: CallExpres
   };
 }
 
-function returnFrom({ from, to, function: name, line, data, branch }: Step): Step {
-  return { from: to, to: from, function: name, line, ...(data && { data }), ...(branch && { branch }), returns: true };
+function returnFrom({ from, to, function: name, line, data, repeated, branch }: Step): Step {
+  return { from: to, to: from, function: name, line, ...(data && { data }), ...(repeated && { repeated }), ...(branch && { branch }), returns: true };
 }
 
 function withFoldedCalls(foldedCalls: string[]): { foldedCalls?: string[] } {
