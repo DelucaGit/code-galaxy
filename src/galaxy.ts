@@ -32,6 +32,13 @@ export type Connection = {
   usedExportLines: LineRange[];
 };
 
+export type Branch = {
+  star: string;
+  line: number;
+  path: number;
+  condition: string;
+};
+
 export type Step = {
   from: string;
   to: string;
@@ -40,6 +47,7 @@ export type Step = {
   trailLost?: string;
   data?: StepData;
   repeated?: true;
+  branch?: Branch;
 };
 
 export type StepData = { in: string[]; out: string };

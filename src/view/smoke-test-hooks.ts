@@ -35,7 +35,13 @@ export type JourneyStepState = { number: number; total: number; function: string
 
 export type ArcState = "hidden" | "hinted" | "current" | "travelled";
 
-export type JourneyArcLook = { state: ArcState; opacity: number; middleOnScreen: ScreenPoint };
+export type JourneyArcLook = {
+  state: ArcState;
+  opacity: number;
+  middleOnScreen: ScreenPoint;
+  colour: string;
+  branch: { path: number; condition: string } | null;
+};
 
 export interface JourneySmokeTestHooks {
   journey(): JourneyState | null;

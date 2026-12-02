@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Step } from "../galaxy.js";
-import { STARLIGHT_COLOUR } from "./colours.js";
+import { BRANCH_PATH_COLOURS, STARLIGHT_COLOUR } from "./colours.js";
+import { createBranchLabels, type BranchLabelStage } from "./journey-branch-labels.js";
 import type { ArcState } from "./smoke-test-hooks.js";
 
 export const ARC_OPACITY: Record<ArcState, number> = { current: 0.95, travelled: 0.28, hinted: 0.1, hidden: 0 };
@@ -14,6 +15,7 @@ export type ArcSide = "above" | "below";
 export type JourneyArc = {
   step: Step;
   line: THREE.Line;
+  colour: string;
   state: ArcState;
   curve(): THREE.Curve<THREE.Vector3>;
   opacity(): number;
@@ -26,7 +28,7 @@ export type JourneyArcs = {
   remove(): void;
 };
 
-export type ArcStage = {
+export type ArcStage = BranchLabelStage & {
   scene: THREE.Object3D;
   positionOf(id: string): THREE.Vector3;
   up(): THREE.Vector3;
@@ -35,13 +37,16 @@ export type ArcStage = {
 export function createJourneyArcs(steps: readonly Step[], stage: ArcStage): JourneyArcs {
   const arcs = steps.map((step) => createArc(step, stage));
   for (const arc of arcs) stage.scene.add(arc.line);
+  const branchLabels = createBranchLabels(arcs, stage);
   return {
     arcs,
     setStates: (stateOf) => arcs.forEach((arc, index) => (arc.state = stateOf(index))),
     update: (settle) => {
       for (const arc of arcs) updateArc(arc, settle);
+      branchLabels.update();
     },
     remove: () => {
+      branchLabels.remove();
       for (const { line } of arcs) {
         stage.scene.remove(line);
         line.geometry.dispose();
@@ -53,17 +58,23 @@ export function createJourneyArcs(steps: readonly Step[], stage: ArcStage): Jour
 
 function createArc(step: Step, stage: ArcStage): JourneyArc {
   const geometry = new THREE.BufferGeometry().setFromPoints(Array.from({ length: CURVE_POINTS + 1 }, () => new THREE.Vector3()));
-  const material = new THREE.LineBasicMaterial({ color: STARLIGHT_COLOUR, transparent: true, opacity: 0, depthWrite: false });
+  const colour = colourOf(step);
+  const material = new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false });
   const line = new THREE.Line(geometry, material);
   line.visible = false;
   line.frustumCulled = false;
   return {
     step,
     line,
+    colour,
     state: "hidden",
     curve: () => arcCurve(stage.positionOf(step.from), stage.positionOf(step.to), stage.up(), "above"),
     opacity: () => material.opacity,
   };
+}
+
+function colourOf({ branch }: Step): string {
+  return branch ? BRANCH_PATH_COLOURS[branch.path % BRANCH_PATH_COLOURS.length]! : STARLIGHT_COLOUR;
 }
 
 function updateArc(arc: JourneyArc, settle: number): void {

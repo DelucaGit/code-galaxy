@@ -7,7 +7,8 @@ import {
   type StringLiteral,
   type Symbol as MorphSymbol,
 } from "ts-morph";
-import type { Behaviour, Step } from "../galaxy.js";
+import type { Behaviour, Branch, Step } from "../galaxy.js";
+import { branchOf } from "./branches.js";
 import { stepDataOf } from "./data-flow.js";
 import { stopWhereTheTrailIsLost, type NeighbourGalaxyOf, type TrailLostRules } from "./trail-lost.js";
 
@@ -156,14 +157,15 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
   const { appStarOf } = rules;
   const steps: Step[] = [];
   const onTheWay = new Set<Node>([start]);
-  const walk = (calls: CallExpression[], here: string) => {
+  const walk = (calls: CallExpression[], here: string, branchSoFar?: Branch) => {
     for (const call of calls) {
       if (steps.length >= MAX_JOURNEY_STEPS) break;
       const called = declarationOfCallee(call);
       const there = called && appStarOf(called.getSourceFile());
+      const branch = branchOf(call, here) ?? branchSoFar;
       if (!called || there === undefined) {
         const stop = stopWhereTheTrailIsLost(call, here, rules);
-        if (stop) steps.push(stop);
+        if (stop) steps.push({ ...stop, ...(branch && { branch }) });
         continue;
       }
       if (there !== here) {
@@ -175,11 +177,12 @@ function journeyThrough(start: Node, firstCalls: CallExpression[], firstStar: st
           line: call.getStartLineNumber(),
           ...(data && { data }),
           ...(runsInALoop(call) && { repeated: true }),
+          ...(branch && { branch }),
         });
       }
       if (onTheWay.has(called)) continue;
       onTheWay.add(called);
-      walk(callsIn(called), there);
+      walk(callsIn(called), there, branch);
       onTheWay.delete(called);
     }
   };

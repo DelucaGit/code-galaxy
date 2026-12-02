@@ -1,4 +1,4 @@
-import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "./colours.js";
+import { BRANCH_PATH_COLOURS, DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "./colours.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
@@ -30,6 +30,11 @@ const LEGEND_ENTRIES: LegendEntry[] = [
   { text: "Blue pulses: data flowing out to a file that uses the selected star", colours: [usedBy], shape: "dots" },
   { text: "Gold and blue pulses: both ways (an import cycle)", colours: [uses, usedBy], shape: "dots" },
   { text: "Lit-up code lines: gold for import lines, blue for used exports", colours: [uses, usedBy], shape: "lines" },
+  {
+    text: "Branch: in a journey, each path of a split has its own colour and a label with its condition",
+    colours: [...BRANCH_PATH_COLOURS],
+    shape: "lines",
+  },
 ];
 
 /**

@@ -90,7 +90,13 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
     const targets = lineUpTargets(lineUp, stage);
     journey?.arcs.remove();
     const stepping = createJourneyStepping(behaviour.journey);
-    const arcs = createJourneyArcs(behaviour.journey, { scene: stage.scene(), positionOf: positionOfStar, up: cameraUp });
+    const arcs = createJourneyArcs(behaviour.journey, {
+      scene: stage.scene(),
+      positionOf: positionOfStar,
+      up: cameraUp,
+      toScreen: stage.toScreen,
+      labelParent: document.body,
+    });
     journey = { behaviour, lineUp, targets, stepping, arcs };
     for (const id of lineUp) away.add(id);
     opacitiesSettled = false;
@@ -268,6 +274,8 @@ export function createJourneyMode(element: HTMLElement, stage: JourneyStage): Jo
           state: arc.state,
           opacity: arc.opacity(),
           middleOnScreen: stage.toScreen(arc.curve().getPoint(0.5)),
+          colour: arc.colour,
+          branch: arc.step.branch ? { path: arc.step.branch.path, condition: arc.step.branch.condition } : null,
         })),
       journeyPulseOnScreen: pulseOnScreen,
       journeyStepData: () => stepData.shown(),
