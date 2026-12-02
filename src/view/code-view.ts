@@ -15,6 +15,7 @@ export type CodeView = {
   highlightLines(ranges: TonedLineRange[]): void;
   /** The lines currently lit up, in order, with their tone. */
   highlightedLines(): Array<{ line: number; tone: Direction }>;
+  shownFile(): string | null;
 };
 
 /**
@@ -35,6 +36,7 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
   let highlight: TonedLineRange[] = [];
   /** Counts the stars shown, so a late answer for an earlier star is ignored. */
   let shown = 0;
+  let shownFile: string | null = null;
 
   const applyHighlight = () => {
     const lit = new Map<number, Direction>();
@@ -70,6 +72,7 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
   return {
     show(star) {
       const current = ++shown;
+      shownFile = star.id;
       title.textContent = `${star.id} · ${STAR_KIND_STYLE[star.kind].label}`;
       title.title = star.id;
       highlight = [];
@@ -87,12 +90,14 @@ export function createCodeView(element: HTMLElement, handlers: { onClose: () => 
     },
     hide() {
       shown++;
+      shownFile = null;
       element.hidden = true;
     },
     highlightLines(ranges) {
       highlight = ranges;
       applyHighlight();
     },
+    shownFile: () => shownFile,
     highlightedLines() {
       return lines.flatMap((line, index) =>
         line.classList.contains("is-highlighted") ? [{ line: index + 1, tone: line.dataset.tone as Direction }] : [],

@@ -6,6 +6,7 @@ import { NEIGHBOUR_GALAXY_PREFIX, type Behaviour, type Galaxy, type Star } from 
 import { createCodeView, type CodeView } from "./code-view.js";
 import { DIRECTION_COLOURS, SPACE_COLOUR } from "./colours.js";
 import { createBehaviourList, keepClearOfLegend, listedBehaviours } from "./behaviour-list.js";
+import { createJourneyCodeFollower } from "./journey-code-follower.js";
 import { createJourneyMode, type JourneyMode } from "./journey-mode.js";
 import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
@@ -220,13 +221,9 @@ function drawGalaxy(
   document.body.dataset.bloom = bloom ? "on" : "off";
 
   const codeViewElement = document.getElementById("code-view")!;
-  const codeView = createCodeView(codeViewElement, { onClose: () => select(null) });
-  /**
-   * The 3D area shrinks so the selected star is not hidden behind the code view: by its width in wide windows,
-   * by its height in narrow ones, where the code view is a bottom sheet (see index.html).
-   */
+  const codeView = createCodeView(codeViewElement, { onClose: () => (journeyMode.isOpen() ? codeFollower.close() : select(null)) });
   const fitToWindow = () => {
-    const codeViewOpen = Boolean(selection.star) && !codeViewElement.hidden;
+    const codeViewOpen = !codeViewElement.hidden;
     const narrow = window.innerWidth <= 800;
     const width = codeViewOpen && !narrow ? window.innerWidth - codeViewElement.offsetWidth - 24 : window.innerWidth;
     const height = codeViewOpen && narrow ? window.innerHeight - codeViewElement.offsetHeight - 24 : window.innerHeight;
@@ -257,6 +254,15 @@ function drawGalaxy(
     clearArea: () => journeyArea(side.getBoundingClientRect().right, graph.width()),
     scene: () => graph.scene(),
     toScreen: (point) => graph.graph2ScreenCoords(point.x, point.y, point.z),
+    showStep: (step) => (journeyMode.isOpen() ? codeFollower.follow(step) : codeFollower.close()),
+  });
+  const codeFollower = createJourneyCodeFollower(document.getElementById("journey")!, document.getElementById("journey-close")!, {
+    codeView,
+    starOf: (id) => starsById.get(id),
+    onToggle: () => {
+      fitToWindow();
+      journeyMode.lineUpAgain();
+    },
   });
   journeyMode.onChange(() => graph.enableNodeDrag(journeyMode.starsInTheirPlace()));
   const startJourney = (behaviour: Behaviour) => {
@@ -603,6 +609,10 @@ function smokeTestHooks(
       }));
     },
     highlightedCodeLines: () => codeView.highlightedLines(),
+    codeViewShows: () => {
+      const file = codeView.shownFile();
+      return file === null ? null : { file, lines: codeView.highlightedLines().map(({ line }) => line) };
+    },
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
     starSizeOnScreen: (id) => {
