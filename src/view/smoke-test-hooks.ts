@@ -20,8 +20,10 @@
  * This file uses no DOM types, so the Node-side test project can import it too.
  */
 
-/** A point in page pixels, as the graph library's graph2ScreenCoords returns it. */
-export type ScreenPoint = { x: number; y: number };
+import type { ArcState } from "./journey-stepping.js";
+import type { ScreenPoint } from "./screen-point.js";
+
+export type { ScreenPoint };
 
 export type PlanetDirection = "uses" | "used-by" | "both";
 
@@ -29,7 +31,31 @@ export type PulseColour = "gold" | "blue";
 
 export type PlanetLook = { planet: string; tag: string; lines: Array<{ line: string; pulses: string }> };
 
-export interface SmokeTestHooks {
+export type JourneyState = { behaviour: string; lineUp: string[]; settled: boolean };
+
+export type JourneyStepState = { number: number; total: number; function: string; repeated?: true; returns?: true };
+
+export type JourneyArcLook = {
+  state: ArcState;
+  opacity: number;
+  middleOnScreen: ScreenPoint;
+  colour: string;
+  branch: { path: number; condition: string } | null;
+};
+
+export interface JourneySmokeTestHooks {
+  journey(): JourneyState | null;
+  backInGalaxyMode(): boolean;
+  starsAwayFromTheirPlace(): string[];
+  journeyStep(): JourneyStepState | null;
+  journeyArcs(): JourneyArcLook[];
+  journeyPulseOnScreen(): ScreenPoint | null;
+  journeyTrailLost(): string | null;
+  journeyStepData(): string | null;
+  openedStar(): { star: string; foldedCalls: string[] } | null;
+}
+
+export interface SmokeTestHooks extends JourneySmokeTestHooks {
   /** Where a star is on screen, or null when no star has that id. */
   starOnScreen(id: string): ScreenPoint | null;
   planets(): Array<{ id: string; direction: PlanetDirection }>;
@@ -46,6 +72,7 @@ export interface SmokeTestHooks {
   planetLinePulsesStartAt(id: string): Array<{ pulses: PulseColour; startsAt: "star" | "planet" }>;
   /** The lines (1-based) lit up in the code view, in order, each with its tone; empty when none are. */
   highlightedCodeLines(): Array<{ line: number; tone: "uses" | "used-by" }>;
+  codeViewShows(): { file: string; lines: number[] } | null;
   /** Each star's position in the 3D layout, by star id. */
   starPositions(): Record<string, [number, number, number]>;
   /** A star's drawn size in the 3D layout, or null when no star has that id. */
@@ -59,6 +86,7 @@ export interface SmokeTestHooks {
    */
   orbitTarget(): { starId: string | null; x: number; y: number; z: number };
   loosePointsInScene(): number;
+  listedBehaviours(): Array<{ name: string; steps: string; tests: string }>;
 }
 
 export function installSmokeTestHooks(hooks: SmokeTestHooks): void {

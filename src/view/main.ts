@@ -2,9 +2,12 @@ import ForceGraph3D, { type ForceGraph3DInstance } from "3d-force-graph";
 import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { NEIGHBOUR_GALAXY_PREFIX, type Galaxy, type Star } from "../galaxy.js";
+import { NEIGHBOUR_GALAXY_PREFIX, type Behaviour, type Galaxy, type Star } from "../galaxy.js";
 import { createCodeView, type CodeView } from "./code-view.js";
 import { DIRECTION_COLOURS, SPACE_COLOUR } from "./colours.js";
+import { createBehaviourList, keepClearOfLegend, listedBehaviours } from "./behaviour-list.js";
+import { createJourneyCodeFollower } from "./journey-code-follower.js";
+import { createJourneyMode, type JourneyMode } from "./journey-mode.js";
 import { createLegend, setColourVariables } from "./legend.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 import {
@@ -38,6 +41,10 @@ const SUN_SIZE_OVER_LARGEST_STAR = 3.5;
 const MIN_FLY_IN_DISTANCE = 75;
 
 /** "#rrggbb" with an alpha, as "rgba(r, g, b, a)". */
+function positionOf(star: GraphStar | undefined): THREE.Vector3 {
+  return new THREE.Vector3(star?.x ?? 0, star?.y ?? 0, star?.z ?? 0);
+}
+
 function withAlpha(hex: string, alpha: number): string {
   const [r, g, b] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
@@ -94,36 +101,37 @@ function counted(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/**
- * Shows or hides test stars and neighbour galaxies (and their connections) without restarting the layout.
- * `isVisible` reads the toggles; `onChange` runs after each change.
- */
 function setUpVisibilityToggles(
   graph: ForceGraph3DInstance<GraphStar, GraphConnection>,
   toggles: Partial<Record<Star["kind"], HTMLInputElement>>,
   isVisible: (star: Star) => boolean,
+  journeyMode: JourneyMode,
   onChange: () => void,
 ): void {
   const apply = () => {
     const endVisible = (end: string | GraphStar) => typeof end === "string" || isVisible(end);
-    graph.nodeVisibility(isVisible).linkVisibility((connection) => endVisible(connection.source) && endVisible(connection.target));
-    // Lets the smoke test see the result.
+    const connectionsShown = journeyMode.starsInTheirPlace();
+    graph
+      .nodeVisibility(isVisible)
+      .linkVisibility((connection) => connectionsShown && endVisible(connection.source) && endVisible(connection.target));
     document.body.dataset.visibleStars = String(graph.graphData().nodes.filter(isVisible).length);
     onChange();
   };
   for (const toggle of Object.values(toggles)) toggle.addEventListener("change", apply);
+  journeyMode.onChange(apply);
   apply();
 }
 
-/**
- * Draws the galaxy. `isVisible` says whether a star is shown by the visibility toggles (hidden test stars are no planets).
- * Returns the graph and `refreshSolarSystem`, which rebuilds the open solar system after the toggles change.
- */
 function drawGalaxy(
   element: HTMLElement,
   galaxy: Galaxy,
   isVisible: (star: Star) => boolean,
-): { graph: ForceGraph3DInstance<GraphStar, GraphConnection>; refreshSolarSystem: () => void } {
+): {
+  graph: ForceGraph3DInstance<GraphStar, GraphConnection>;
+  refreshSolarSystem: () => void;
+  journeyMode: JourneyMode;
+  startJourney: (behaviour: Behaviour) => void;
+} {
   const makeStarlight = starlightMaker();
   const makeSun = sunMaker();
   const stars: GraphStar[] = galaxy.stars.map((star) => ({ ...star }));
@@ -194,19 +202,17 @@ function drawGalaxy(
       else graph.zoomToFit(800, 40);
       // Lets the smoke test (and later the progress report) know that loading is done.
       document.body.dataset.galaxy = "ready";
-      installSmokeTestHooks(smokeTestHooks(graph, groups, sprites, sizes, selection, codeView, () => orbitStar()?.id ?? null));
+      installSmokeTestHooks(smokeTestHooks(graph, groups, sprites, sizes, selection, codeView, journeyMode, () => orbitStar()?.id ?? null));
     })
     // A dragged star stays under the pointer: the orbit centre catches up with it once it is let go.
     .onNodeDrag(() => (draggingStar = true))
     .onNodeDragEnd(() => (draggingStar = false))
-    // Planets are children of the selected star's 3D object, so the library reports a click on one as a click on
-    // the selected star, or on the background when the pointer is on a planet's line.
-    // Only stars can be selected: clicking a neighbour galaxy does nothing.
     .onNodeClick((star) => {
-      if (selectHoveredPlanet()) return;
+      if (journeyMode.isOpen()) return journeyMode.clickStar(star.id);
+      if (!journeyMode.starsInTheirPlace() || selectHoveredPlanet()) return;
       if (star.kind !== "neighbour-galaxy") select(star);
     })
-    .onBackgroundClick(() => selectHoveredPlanet() || select(null))
+    .onBackgroundClick(() => journeyMode.starsInTheirPlace() && (selectHoveredPlanet() || select(null)))
     .graphData({ nodes: stars, links: connections });
   arrangeGalaxy(graph, connections, sun && { id: sun.id, radius: sunSize / 2 });
 
@@ -216,20 +222,52 @@ function drawGalaxy(
   document.body.dataset.bloom = bloom ? "on" : "off";
 
   const codeViewElement = document.getElementById("code-view")!;
-  const codeView = createCodeView(codeViewElement, { onClose: () => select(null) });
-  /**
-   * The 3D area shrinks so the selected star is not hidden behind the code view: by its width in wide windows,
-   * by its height in narrow ones, where the code view is a bottom sheet (see index.html).
-   */
+  const codeView = createCodeView(codeViewElement, { onClose: () => (journeyMode.isOpen() ? codeFollower.close() : select(null)) });
   const fitToWindow = () => {
-    const codeViewOpen = Boolean(selection.star) && !codeViewElement.hidden;
+    const codeViewOpen = !codeViewElement.hidden;
     const narrow = window.innerWidth <= 800;
     const width = codeViewOpen && !narrow ? window.innerWidth - codeViewElement.offsetWidth - 24 : window.innerWidth;
     const height = codeViewOpen && narrow ? window.innerHeight - codeViewElement.offsetHeight - 24 : window.innerHeight;
     graph.width(width).height(height);
   };
   window.addEventListener("resize", fitToWindow);
-  window.addEventListener("keydown", (event) => event.key === "Escape" && select(null));
+  const side = document.getElementById("side")!;
+  const journeyMode = createJourneyMode(document.getElementById("journey")!, {
+    starIds: () => stars.map((star) => star.id),
+    starObject: (id) => groups.get(id),
+    galaxyPosition: (id) => positionOf(starsById.get(id)),
+    starOpacity: (id) => sprites.get(id)?.material.opacity ?? 0,
+    setStarOpacity: (id, opacity) => {
+      const sprite = sprites.get(id);
+      if (sprite) sprite.material.opacity = opacity;
+    },
+    galaxyOpacity: (id) => STAR_KIND_STYLE[starsById.get(id)?.kind ?? "star"].opacityWhenNothingSelected,
+    camera: () => graph.camera() as THREE.PerspectiveCamera,
+    orbitTarget: () => (graph.controls() as OrbitControls).target.clone(),
+    orbitCentre: () => {
+      const star = orbitStar();
+      return star ? positionOf(star) : (graph.controls() as OrbitControls).target.clone();
+    },
+    viewSize: () => ({ width: graph.width(), height: graph.height() }),
+    clearArea: () => journeyArea(side.getBoundingClientRect().right, graph.width()),
+    scene: () => graph.scene(),
+    toScreen: (point) => graph.graph2ScreenCoords(point.x, point.y, point.z),
+    showStep: (step) => (journeyMode.isOpen() ? codeFollower.follow(step) : codeFollower.close()),
+  });
+  const codeFollower = createJourneyCodeFollower(document.getElementById("journey")!, document.getElementById("journey-close")!, {
+    codeView,
+    starOf: (id) => starsById.get(id),
+    onToggle: () => {
+      fitToWindow();
+      journeyMode.lineUpAgain();
+    },
+  });
+  journeyMode.onChange(() => graph.enableNodeDrag(journeyMode.starsInTheirPlace()));
+  const startJourney = (behaviour: Behaviour) => {
+    select(null);
+    journeyMode.open(behaviour);
+  };
+  window.addEventListener("keydown", (event) => journeyMode.handleKey(event) || (event.key === "Escape" && select(null)));
 
   /** The star and planet whose lines are lit up in the code view, as "star id -> planet id", or null. */
   let litUp: string | null = null;
@@ -323,7 +361,7 @@ function drawGalaxy(
     const star = orbitStar();
     if (!star || draggingStar || performance.now() < cameraFlightUntil) return;
     const controls = graph.controls() as OrbitControls;
-    const step = new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0).sub(controls.target);
+    const step = positionOf(star).sub(controls.target);
     if (step.lengthSq() < 1e-8) return;
     if (step.length() > 0.01) step.multiplyScalar(1 - Math.exp(-elapsedMs / 250));
     controls.target.add(step);
@@ -335,6 +373,7 @@ function drawGalaxy(
   const spin = () => {
     const now = performance.now();
     followOrbitStar(now - lastFrame);
+    journeyMode.update(now - lastFrame);
     lastFrame = now;
     selection.solarSystem?.update(now / 1000, graph.camera());
     requestAnimationFrame(spin);
@@ -342,6 +381,8 @@ function drawGalaxy(
   spin();
   const tip = document.getElementById("planet-tip")!;
   const ray = new THREE.Raycaster();
+  element.addEventListener("pointermove", (event) => journeyMode.hoverAt({ x: event.clientX, y: event.clientY }));
+  element.addEventListener("pointerleave", () => journeyMode.hoverAt(null));
   element.addEventListener("pointerleave", () => {
     if (!selection.solarSystem || !selection.star) return;
     selection.hoveredPlanet = null;
@@ -393,7 +434,16 @@ function drawGalaxy(
     showSolarSystem(selection.star);
     lightUpCodeOf(selection.star.id, undefined);
   };
-  return { graph, refreshSolarSystem };
+  return { graph, refreshSolarSystem, journeyMode, startJourney };
+}
+
+const JOURNEY_MARGIN_PX = 48;
+const NARROWEST_JOURNEY_PX = 160;
+
+function journeyArea(sidePanelRight: number, viewWidth: number): { left: number; right: number } {
+  const right = viewWidth - JOURNEY_MARGIN_PX;
+  const besideSidePanel = sidePanelRight + JOURNEY_MARGIN_PX;
+  return { left: right - besideSidePanel >= NARROWEST_JOURNEY_PX ? besideSidePanel : JOURNEY_MARGIN_PX, right };
 }
 
 /**
@@ -408,10 +458,10 @@ function zoomToFitAround(graph: ForceGraph3DInstance<GraphStar, GraphConnection>
   const up = new THREE.Vector3().crossVectors(right, forward).normalize();
   const vFovHalf = (((1 - (padding * 2) / graph.height()) * camera.fov) / 2) * (Math.PI / 180);
   const hFovHalf = Math.atan(Math.tan(vFovHalf) * camera.aspect);
-  const centre = new THREE.Vector3(star.x ?? 0, star.y ?? 0, star.z ?? 0);
+  const centre = positionOf(star);
   let distance = 0;
   for (const other of graph.graphData().nodes) {
-    const local = new THREE.Vector3(other.x ?? 0, other.y ?? 0, other.z ?? 0).sub(centre);
+    const local = positionOf(other).sub(centre);
     const across = Math.max(Math.abs(local.dot(up)) / Math.tan(vFovHalf), Math.abs(local.dot(right)) / Math.tan(hFovHalf));
     distance = Math.max(distance, across - local.dot(forward));
   }
@@ -506,6 +556,7 @@ function smokeTestHooks(
   sizes: Map<string, number>,
   selection: StarSelection,
   codeView: CodeView,
+  journeyMode: JourneyMode,
   orbitStarId: () => string | null,
 ): SmokeTestHooks {
   const toScreen = (position: THREE.Vector3) => graph.graph2ScreenCoords(position.x, position.y, position.z);
@@ -558,6 +609,10 @@ function smokeTestHooks(
       }));
     },
     highlightedCodeLines: () => codeView.highlightedLines(),
+    codeViewShows: () => {
+      const file = codeView.shownFile();
+      return file === null ? null : { file, lines: codeView.highlightedLines().map(({ line }) => line) };
+    },
     starPositions: () => Object.fromEntries(graph.graphData().nodes.map((star) => [star.id, [star.x ?? 0, star.y ?? 0, star.z ?? 0]])),
     starSize: (id) => sizes.get(id) ?? null,
     starSizeOnScreen: (id) => {
@@ -587,6 +642,8 @@ function smokeTestHooks(
       });
       return count;
     },
+    listedBehaviours: () => listedBehaviours(document.getElementById("behaviours")!),
+    ...journeyMode.smokeTestHooks(),
   };
 }
 
@@ -601,8 +658,10 @@ async function start(): Promise<void> {
     "neighbour-galaxy": document.getElementById("show-neighbour-galaxies") as HTMLInputElement,
   };
   const isVisible = (star: Star) => toggles[star.kind]?.checked ?? true;
-  const { graph, refreshSolarSystem } = drawGalaxy(document.getElementById("galaxy")!, galaxy, isVisible);
-  setUpVisibilityToggles(graph, toggles, isVisible, refreshSolarSystem);
+  const { graph, refreshSolarSystem, journeyMode, startJourney } = drawGalaxy(document.getElementById("galaxy")!, galaxy, isVisible);
+  createBehaviourList(document.getElementById("behaviours")!, galaxy.behaviours, startJourney);
+  keepClearOfLegend(document.getElementById("side")!, document.getElementById("legend")!);
+  setUpVisibilityToggles(graph, toggles, isVisible, journeyMode, refreshSolarSystem);
 }
 
 await start();

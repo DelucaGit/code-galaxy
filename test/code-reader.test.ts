@@ -803,6 +803,721 @@ describe("code reader also uses", () => {
   });
 });
 
+describe("code reader behaviours", () => {
+  it("makes one behaviour per app function that tests call, described by those tests' names", async () => {
+    const root = project({
+      "src/notes.ts": [
+        "export function saveNote(text: string) { return text; }",
+        "export const loadNotes = () => [];",
+        "",
+      ].join("\n"),
+      "src/notes.test.ts": [
+        'import { describe, expect, it, test } from "vitest";',
+        'import { loadNotes, saveNote } from "./notes";',
+        'describe("notes", () => {',
+        '  it("saves a note", () => {',
+        '    saveNote("hi");',
+        "  });",
+        '  it("saves two notes", () => {',
+        '    saveNote("a");',
+        '    saveNote("b");',
+        "    expect(loadNotes()).toEqual([]);",
+        "  });",
+        "});",
+        'test("loads no notes at first", () => {',
+        "  expect(loadNotes()).toEqual([]);",
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(byName(galaxy.behaviours)).toEqual([
+      { name: "loadNotes", star: "src/notes.ts", tests: ["saves two notes", "loads no notes at first"], journey: [] },
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a note", "saves two notes"], journey: [] },
+    ]);
+  });
+
+  it("lists only the app's own functions: never test helpers, mocks, test data or package functions", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport class Store { save() { return 1; } }\n",
+      "src/index.ts": 'export { saveNote } from "./notes";\n',
+      "test/helpers.ts": "export function makeNote() { return 'note'; }\n",
+      "test/__mocks__/clock.ts": "export function fakeNow() { return 0; }\n",
+      "src/notes.fixture.ts": "export const sampleNotes = () => ['a'];\n",
+      "src/notes.test.ts": [
+        'import { expect, it, vi } from "vitest";',
+        'import { z } from "zod";',
+        'import * as app from "./index";',
+        'import { Store } from "./notes";',
+        'import { makeNote } from "../test/helpers";',
+        'import { fakeNow } from "../test/__mocks__/clock";',
+        'import { sampleNotes } from "./notes.fixture";',
+        "function localHelper() { return 1; }",
+        'it("saves a made note", () => {',
+        "  const spy = vi.fn();",
+        "  app.saveNote(makeNote() + fakeNow() + localHelper() + sampleNotes() + z.string());",
+        "  new Store().save();",
+        "  expect(spy).not.toHaveBeenCalled();",
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(byName(galaxy.behaviours)).toEqual([
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a made note"], journey: [] },
+      { name: "Store.save", star: "src/notes.ts", tests: ["saves a made note"], journey: [] },
+    ]);
+  });
+
+  it("makes one behaviour per entry point when the codebase has no tests, following the code that runs when it loads", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", bin: { tool: "src/cli.ts" } }),
+      "src/cli.ts": [
+        'import { saveNote } from "./notes";',
+        'import { log } from "./log";',
+        "function run(text: string) {",
+        "  saveNote(text);",
+        "}",
+        'run("hi");',
+        'log("done");',
+        "",
+      ].join("\n"),
+      "src/notes.ts": 'import { log } from "./log";\nexport function saveNote(text: string) { log(text); }\n',
+      "src/log.ts": "export function log(text: string) { console.log(text); }\n",
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours).toMatchObject([
+      {
+        name: "src/cli.ts",
+        star: "src/cli.ts",
+        tests: [],
+        foldedCalls: ["run"],
+        journey: [
+          { from: "src/cli.ts", to: "src/notes.ts", function: "saveNote", line: 4 },
+          { from: "src/notes.ts", to: "src/log.ts", function: "log", line: 2 },
+          { from: "src/cli.ts", to: "src/log.ts", function: "log", line: 7 },
+        ],
+      },
+    ]);
+  });
+
+  it("follows the functions an entry point exports when nothing runs as it loads, as for a framework page", async () => {
+    const root = project({
+      "app/notes/route.ts": [
+        'import { loadNotes, saveNote } from "../../src/notes";',
+        "export function GET() { return loadNotes(); }",
+        'export const POST = () => saveNote("hi");',
+        "",
+      ].join("\n"),
+      "app/page.tsx": "export default function Page() { return null; }\n",
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport function loadNotes() { return []; }\n",
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours).toMatchObject([
+      {
+        name: "app/notes/route.ts",
+        star: "app/notes/route.ts",
+        tests: [],
+        journey: [
+          { from: "app/notes/route.ts", to: "src/notes.ts", function: "loadNotes", line: 2 },
+          { from: "app/notes/route.ts", to: "src/notes.ts", function: "saveNote", line: 3 },
+        ],
+      },
+      { name: "app/page.tsx", star: "app/page.tsx", tests: [], journey: [] },
+    ]);
+  });
+
+  it("lets the tests decide the behaviours when there are tests, even with entry points", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "src/main.ts" }),
+      "src/main.ts": 'import { saveNote } from "./notes";\nsaveNote("hi");\n',
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { saveNote } from "./notes";\nit("saves a note", () => saveNote("hi"));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([{ name: "saveNote", star: "src/notes.ts", tests: ["saves a note"], journey: [] }]);
+  });
+
+  it("finds no behaviours in a codebase without tests or entry points", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
+      "src/main.ts": 'import { saveNote } from "./notes";\nsaveNote("hi");\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([]);
+  });
+
+  it("finds no behaviours in skipped or to-do tests", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\nexport function loadNotes() { return []; }\n",
+      "src/notes.test.ts": [
+        'import { describe, it, test } from "vitest";',
+        'import { loadNotes, saveNote } from "./notes";',
+        'it.skip("saves a note later", () => saveNote("a"));',
+        'test.skip("saves another note later", () => saveNote("b"));',
+        'it.todo("saves a note some day", () => saveNote("c"));',
+        'test.todo("saves a note one day", () => saveNote("d"));',
+        'describe.skip("skipped notes", () => {',
+        '  it("saves a skipped note", () => saveNote("e"));',
+        "});",
+        'it.only("loads notes", () => loadNotes());',
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([{ name: "loadNotes", star: "src/notes.ts", tests: ["loads notes"], journey: [] }]);
+  });
+
+  it("finds app functions a test reaches through helpers declared in the test file", async () => {
+    const root = project({
+      "src/notes.ts": "export function saveNote(text: string) { return text; }\n",
+      "src/notes.test.ts": [
+        'import { it } from "vitest";',
+        'import { saveNote } from "./notes";',
+        "function saveTwice(text: string) { return saveAgain(text) + saveNote(text); }",
+        "const saveAgain = (text: string): string => saveTwice(text) + saveNote(text);",
+        'it("saves a note through a helper", () => {',
+        '  saveTwice("hi");',
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours).toEqual([
+      { name: "saveNote", star: "src/notes.ts", tests: ["saves a note through a helper"], journey: [] },
+    ]);
+  });
+});
+
+const journeyOf = (galaxy: Galaxy, name: string) => galaxy.behaviours.find((behaviour) => behaviour.name === name)?.journey;
+
+describe("code reader journeys", () => {
+  it("follows a behaviour's calls through the real code, one step per hop to another star, in the order the calls are written", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { parse } from "./parse";',
+        'import { save } from "./store";',
+        'import { log } from "./log";',
+        "export function handle(text: string) {",
+        "  const note = clean(text);",
+        "  save(note);",
+        "  log(note);",
+        "}",
+        "function clean(text: string) { return parse(text); }",
+        "",
+      ].join("\n"),
+      "src/parse.ts": "export function parse(text: string) { return text.trim(); }\n",
+      "src/store.ts": [
+        'import { log } from "./log";',
+        "export function save(note: string) {",
+        "  write(note);",
+        "  log(note);",
+        "}",
+        "const write = (note: string) => note;",
+        "",
+      ].join("\n"),
+      "src/log.ts": "export function log(note: string) { console.log(note); }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi"));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toMatchObject([
+      { from: "src/app.ts", to: "src/parse.ts", function: "parse", line: 9 },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 6, foldedCalls: ["write"] },
+      { from: "src/store.ts", to: "src/log.ts", function: "log", line: 4 },
+      { from: "src/app.ts", to: "src/log.ts", function: "log", line: 7 },
+    ]);
+  });
+
+  it("goes back to the calling star once a followed call finishes, as a return step, but never back from a package or a stop", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save } from "./store";',
+        'import { log } from "./log";',
+        'import { format } from "date-fns";',
+        "export function handle(note: string, done: () => void) {",
+        "  if (note) save(note);",
+        "  format(new Date(), note);",
+        "  done();",
+        "  log(note);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/store.ts": 'import { log } from "./log";\nexport function save(note: string): number {\n  log(note);\n  return 1;\n}\n',
+      "src/log.ts": "export function log(note: string) { console.log(note); }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi", () => {}));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const ifBranch = { star: "src/app.ts", line: 5, path: 0, condition: "note" };
+    expect(journeyOf(galaxy, "handle")?.map((step) => ({ ...step, data: undefined, trailLost: undefined }))).toEqual([
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 5, branch: ifBranch },
+      { from: "src/store.ts", to: "src/log.ts", function: "log", line: 3, branch: ifBranch },
+      { from: "src/log.ts", to: "src/store.ts", function: "log", line: 3, branch: ifBranch, returns: true },
+      { from: "src/store.ts", to: "src/app.ts", function: "save", line: 5, branch: ifBranch, returns: true },
+      { from: "src/app.ts", to: "pkg:date-fns", function: "format", line: 6 },
+      { from: "src/app.ts", to: "src/app.ts", function: "done", line: 7 },
+      { from: "src/app.ts", to: "src/log.ts", function: "log", line: 8 },
+      { from: "src/log.ts", to: "src/app.ts", function: "log", line: 8, returns: true },
+    ]);
+    expect(journeyOf(galaxy, "handle")?.[3]?.data, "a return carries the data of its call").toEqual({ in: ["note: string"], out: "number" });
+  });
+
+  it("keeps the calls folded inside each star's visit, in run order, on the step that arrives there", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save } from "./store";',
+        "export function handle(text: string) {",
+        "  const note = clean(text);",
+        "  save(note);",
+        "  return stamp(note);",
+        "}",
+        "function clean(text: string) { return trim(text); }",
+        "const trim = (text: string) => text.trim();",
+        "function stamp(note: string) { return note; }",
+        "",
+      ].join("\n"),
+      "src/store.ts": [
+        "export function save(note: string) {",
+        "  check(note);",
+        "  write(note);",
+        "}",
+        "function check(note: string) { return note.length > 0; }",
+        "const write = (note: string) => check(note);",
+        "",
+      ].join("\n"),
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles a note", () => handle("hi"));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours).toEqual([
+      {
+        name: "handle",
+        star: "src/app.ts",
+        tests: ["handles a note"],
+        foldedCalls: ["clean", "trim", "stamp"],
+        journey: [{ from: "src/app.ts", to: "src/store.ts", function: "save", line: 4, data: { in: ["note: string"], out: "void" }, foldedCalls: ["check", "write", "check"] }],
+      },
+    ]);
+  });
+
+  it("ranks behaviours by their number of calls into another star, largest first, never counting returns or stops", async () => {
+    const root = project({
+      "src/a.ts": [
+        'import { b } from "./b";',
+        'import { c } from "./c";',
+        "export function small(done: () => void, pick: Record<string, () => void>) {",
+        "  c();",
+        "  done();",
+        '  pick["x"]!();',
+        "  done();",
+        "}",
+        "export function large() { return b(); }",
+        "",
+      ].join("\n"),
+      "src/b.ts": 'import { c } from "./c";\nexport function b() { return c(); }\n',
+      "src/c.ts": "export function c() { return 3; }\n",
+      "src/a.test.ts": 'import { it } from "vitest";\nimport { large, small } from "./a";\nit("is small", () => small(() => {}, {}));\nit("is large", () => large());\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours.map((behaviour) => `${behaviour.name} ${behaviour.journey.length}`)).toEqual(["large 4", "small 5"]);
+  });
+
+  it("never follows calls into test code, mocks or test data, and stops at calls going round in a circle", async () => {
+    const root = project({
+      "src/ping.ts": [
+        'import { pong } from "./pong";',
+        'import { sampleNote } from "./notes.fixture";',
+        'import { fakeNow } from "../test/__mocks__/clock";',
+        "export function ping(times: number): number {",
+        "  sampleNote();",
+        "  fakeNow();",
+        "  return times > 0 ? pong(times - 1) : 0;",
+        "}",
+        "",
+      ].join("\n"),
+      "src/pong.ts": 'import { ping } from "./ping";\nexport function pong(times: number): number { return ping(times); }\n',
+      "src/notes.fixture.ts": 'import { pong } from "./pong";\nexport const sampleNote = () => pong(1);\n',
+      "test/__mocks__/clock.ts": 'import { pong } from "../../src/pong";\nexport function fakeNow() { return pong(0); }\n',
+      "src/ping.test.ts": 'import { it } from "vitest";\nimport { ping } from "./ping";\nit("plays ping pong", () => ping(2));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours).toMatchObject([
+      {
+        name: "ping",
+        star: "src/ping.ts",
+        tests: ["plays ping pong"],
+        journey: [
+          { from: "src/ping.ts", to: "src/pong.ts", function: "pong", line: 7 },
+          { from: "src/pong.ts", to: "src/ping.ts", function: "ping", line: 2 },
+        ],
+      },
+    ]);
+  });
+
+  it("gives each step the data going in and coming back, read from the types, and none for an untyped function", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { readNotes } from "./notes";',
+        'import { shout } from "./shout.js";',
+        'import { tidy } from "./tidy.js";',
+        "export async function handle(path: string, limit?: number) {",
+        "  const notes = await readNotes(path, limit);",
+        "  const loud = shout(notes[0]!.text);",
+        "  return tidy(loud);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/notes.ts": [
+        "export type Note = { text: string };",
+        "export async function readNotes(path: string, limit?: number): Promise<Note[]> { return [{ text: path }].slice(0, limit); }",
+        "",
+      ].join("\n"),
+      "src/shout.js": "/** @param {string} text @returns {string} */\nexport function shout(text) { return text.toUpperCase(); }\n",
+      "src/tidy.js": "export function tidy(text) { return text.trim(); }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle("notes.json"));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey).toEqual([
+      { from: "src/app.ts", to: "src/notes.ts", function: "readNotes", line: 5, data: { in: ["path: string", "limit?: number"], out: "Promise<Note[]>" } },
+      { from: "src/app.ts", to: "src/shout.js", function: "shout", line: 6, data: { in: ["text: string"], out: "string" } },
+      { from: "src/app.ts", to: "src/tidy.js", function: "tidy", line: 7 },
+    ]);
+  });
+
+  it("shows a call inside a loop once, marked as repeated", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save, load, list } from "./store";',
+        "export function handle(notes: string[]) {",
+        "  for (let i = 0; i < notes.length; i++) save(notes[i]);",
+        "  let left = 3;",
+        "  while (left-- > 0) { save(notes[left]); }",
+        "  do { load(); } while (left++ < 2);",
+        "  for (const note of list()) save(note);",
+        "  for (const key in notes) load();",
+        "  notes.map((note) => save(note));",
+        "  notes.forEach(function (note) { save(note); });",
+        "  load();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/store.ts": [
+        "export function save(note: string) { return note; }",
+        "export function load() { return 1; }",
+        "export function list() { return []; }",
+        "",
+      ].join("\n"),
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle([]));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "handle")?.journey?.map((step) => ({ ...step, data: undefined }))).toEqual([
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 3, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 5, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "load", line: 6, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "list", line: 7 },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 7, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "load", line: 8, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 9, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "save", line: 10, repeated: true },
+      { from: "src/app.ts", to: "src/store.ts", function: "load", line: 11 },
+    ]);
+  });
+
+  it("never lets a journey grow past 1000 steps, returns included", async () => {
+    const root = project({
+      "src/app.ts": [
+        'import { save } from "./store";',
+        'import { write } from "./disk";',
+        "export function handle() {",
+        "  write();",
+        ...Array.from({ length: 300 }, () => "  save();"),
+        "}",
+        "",
+      ].join("\n"),
+      "src/store.ts": 'import { write } from "./disk";\nexport function save() { write(); }\n',
+      "src/disk.ts": "export function write() { return 1; }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles", () => handle());\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "handle")!.length).toBeLessThanOrEqual(1000);
+  });
+
+  it("keeps the work bounded when one star's own functions call each other many times over", async () => {
+    const helpers = Array.from({ length: 13 }, (_, depth) =>
+      depth === 12 ? `function helper12() { return 1; }` : `function helper${depth}() { helper${depth + 1}(); helper${depth + 1}(); }`,
+    );
+    const root = project({
+      "src/app.ts": ["export function handle() { helper0(); }", ...helpers, ""].join("\n"),
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles", () => handle());\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.behaviours[0]!.foldedCalls!.length).toBeLessThanOrEqual(1000);
+  });
+
+  it("marks the return from a repeated call as repeated too", async () => {
+    const root = project({
+      "src/app.ts": 'import { save } from "./store";\nexport function handle(notes: string[]) {\n  notes.forEach((note) => save(note));\n}\n',
+      "src/store.ts": "export function save(note: string) { return note; }\n",
+      "src/app.test.ts": 'import { it } from "vitest";\nimport { handle } from "./app";\nit("handles notes", () => handle([]));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "handle")?.map(({ function: name, returns, repeated }) => ({ name, returns, repeated }))).toEqual([
+      { name: "save", returns: undefined, repeated: true },
+      { name: "save", returns: true, repeated: true },
+    ]);
+  });
+
+  it("keeps the calls on every path of a branch, each marked with its branch, its path and the condition of that path", async () => {
+    const root = project({
+      "src/route.ts": [
+        'import { create, remove, show } from "./notes";',
+        'import { warn } from "./log";',
+        'import { send } from "./send";',
+        "export function route(action: string, id: number) {",
+        '  if (action === "new") {',
+        "    create();",
+        "  } else {",
+        "    warn(action);",
+        "  }",
+        "  switch (action) {",
+        '    case "delete":',
+        "      remove(id);",
+        "      break;",
+        "    default:",
+        "      show(id);",
+        "  }",
+        "  return id > 0 ? send(id) : warn(action);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/notes.ts": [
+        'import { save } from "./store";',
+        "export function create() { save(); }",
+        "export function remove(id: number) { return id; }",
+        "export function show(id: number) { return id; }",
+        "",
+      ].join("\n"),
+      "src/store.ts": "export function save() { return 1; }\n",
+      "src/log.ts": "export function warn(text: string) { return text; }\n",
+      "src/send.ts": "export function send(id: number) { return id; }\n",
+      "src/route.test.ts": 'import { it } from "vitest";\nimport { route } from "./route";\nit("routes an action", () => route("new", 1));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    const ifBranch = { star: "src/route.ts", line: 5 };
+    const switchBranch = { star: "src/route.ts", line: 10 };
+    const conditionalBranch = { star: "src/route.ts", line: 17 };
+    expect(galaxy.behaviours.find((behaviour) => behaviour.name === "route")?.journey).toMatchObject([
+      { from: "src/route.ts", to: "src/notes.ts", function: "create", line: 6, branch: { ...ifBranch, path: 0, condition: 'action === "new"' } },
+      { from: "src/notes.ts", to: "src/store.ts", function: "save", line: 2, branch: { ...ifBranch, path: 0, condition: 'action === "new"' } },
+      { from: "src/route.ts", to: "src/log.ts", function: "warn", line: 8, branch: { ...ifBranch, path: 1, condition: "else" } },
+      { from: "src/route.ts", to: "src/notes.ts", function: "remove", line: 12, branch: { ...switchBranch, path: 0, condition: 'action === "delete"' } },
+      { from: "src/route.ts", to: "src/notes.ts", function: "show", line: 15, branch: { ...switchBranch, path: 1, condition: "default" } },
+      { from: "src/route.ts", to: "src/send.ts", function: "send", line: 17, branch: { ...conditionalBranch, path: 0, condition: "id > 0" } },
+      { from: "src/route.ts", to: "src/log.ts", function: "warn", line: 17, branch: { ...conditionalBranch, path: 1, condition: "else" } },
+    ]);
+  });
+
+  it("makes an else-if chain one branch, with one path per arm", async () => {
+    const root = project({
+      "src/route.ts": [
+        'import { create, remove, show } from "./notes";',
+        "export function route(action: string) {",
+        '  if (action === "new") create();',
+        '  else if (action === "delete") remove();',
+        "  else show();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/notes.ts": "export function create() { return 1; }\nexport function remove() { return 2; }\nexport function show() { return 3; }\n",
+      "src/route.test.ts": 'import { it } from "vitest";\nimport { route } from "./route";\nit("routes an action", () => route("new"));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    const chain = { star: "src/route.ts", line: 3 };
+    expect(journeyOf(galaxy, "route")?.map((step) => step.branch)).toEqual([
+      { ...chain, path: 0, condition: 'action === "new"' },
+      { ...chain, path: 1, condition: 'action === "delete"' },
+      { ...chain, path: 2, condition: "else" },
+    ]);
+  });
+});
+
+describe("code reader trail lost", () => {
+  it("ends a call into a package with a final step to that package's neighbour galaxy, never following it further", async () => {
+    const root = project({
+      "src/notes.ts": [
+        'import { format } from "date-fns";',
+        'import * as lodash from "lodash";',
+        'import { log } from "./log";',
+        "export function stamp(note: string) {",
+        "  const day = format(new Date(), \"d\");",
+        "  log(day);",
+        "  return lodash.trim(note);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/log.ts": "export function log(text: string) { console.log(text); }\n",
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { stamp } from "./notes";\nit("stamps a note", () => stamp("hi"));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    expect(journeyOf(galaxy, "stamp")).toEqual([
+      { from: "src/notes.ts", to: "pkg:date-fns", function: "format", line: 5 },
+      { from: "src/notes.ts", to: "src/log.ts", function: "log", line: 6, data: { in: ["text: string"], out: "void" } },
+      { from: "src/notes.ts", to: "pkg:lodash", function: "trim", line: 7 },
+    ]);
+  });
+
+  it("stops with a plain-language reason wherever a call can't be resolved to one function, instead of guessing", async () => {
+    const root = project({
+      "src/shapes.ts": [
+        "export interface Shape { area(): number }",
+        'import { size } from "./size";',
+        "export class Square implements Shape { area() { return size(); } }",
+        "export class Circle implements Shape { area() { return 3; } }",
+        "",
+      ].join("\n"),
+      "src/size.ts": "export function size() { return 2; }\n",
+      "src/save.ts": "export function save(note: string) { return note; }\n",
+      "src/handle.ts": [
+        'import debounce from "lodash.debounce";',
+        'import { save } from "./save";',
+        'import type { Shape } from "./shapes";',
+        "const handlers: Record<string, (note: string) => string> = { save };",
+        "export function handle(kind: string, shape: Shape, done: () => void) {",
+        "  debounce(save, 100);",
+        "  handlers[kind]!(\"hi\");",
+        "  shape.area();",
+        "  done();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/handle.test.ts": 'import { it } from "vitest";\nimport { handle } from "./handle";\nimport { Square } from "./shapes";\nit("handles", () => handle("save", new Square(), () => {}));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const onlyKnownWhenRunning = "which one runs is only known when the code runs.";
+    expect(journeyOf(galaxy, "handle")).toEqual([
+      { from: "src/handle.ts", to: "pkg:lodash.debounce", function: "debounce", line: 6, trailLost: "save is handed to lodash.debounce, which calls it later." },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "handlers[kind]", line: 7, trailLost: `The function is picked from data: ${onlyKnownWhenRunning}` },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "Shape.area", line: 8, trailLost: `This method can have several versions: ${onlyKnownWhenRunning}` },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "done", line: 9, trailLost: `The function is handed in from elsewhere: ${onlyKnownWhenRunning}` },
+    ]);
+  });
+
+  it("stops where an app function is handed to the language's own functions, which call it later", async () => {
+    const root = project({
+      "src/notes.ts": [
+        'import { tidy } from "./tidy";',
+        "export function handle(notes: string[], later: Promise<string>) {",
+        "  notes.map(tidy);",
+        "  later.then(tidy);",
+        "  setTimeout(tidy, 10);",
+        "}",
+        "",
+      ].join("\n"),
+      "src/tidy.ts": "export function tidy(note?: string) { return note; }\n",
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { handle } from "./notes";\nit("handles notes", () => handle([], Promise.resolve("")));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "handle")).toEqual([
+      { from: "src/notes.ts", to: "src/notes.ts", function: "notes.map", line: 3, trailLost: "tidy is handed to notes.map, which calls it later." },
+      { from: "src/notes.ts", to: "src/notes.ts", function: "later.then", line: 4, trailLost: "tidy is handed to later.then, which calls it later." },
+      { from: "src/notes.ts", to: "src/notes.ts", function: "setTimeout", line: 5, trailLost: "tidy is handed to setTimeout, which calls it later." },
+    ]);
+  });
+
+  it("stops at a call to a class method that other classes override, instead of guessing which version runs", async () => {
+    const root = project({
+      "src/shapes.ts": [
+        "export abstract class Shape { abstract area(): number; describe() { return 0; } }",
+        "export class Square extends Shape { area() { return 4; } describe() { return super.describe(); } }",
+        "export class Plain { size() { return 1; } }",
+        "",
+      ].join("\n"),
+      "src/handle.ts": [
+        'import { Shape, Plain } from "./shapes";',
+        "export function handle(shape: Shape, plain: Plain) {",
+        "  shape.area();",
+        "  shape.describe();",
+        "  plain.size();",
+        "}",
+        "",
+      ].join("\n"),
+      "src/handle.test.ts": 'import { it } from "vitest";\nimport { handle } from "./handle";\nimport { Plain, Square } from "./shapes";\nit("handles", () => handle(new Square(), new Plain()));\n',
+    });
+
+    const galaxy = withoutReturns(await readGalaxyData(root));
+
+    const severalVersions = "This method can have several versions: which one runs is only known when the code runs.";
+    expect(journeyOf(galaxy, "handle")?.map(({ from, to, function: name, line, trailLost }) => ({ from, to, function: name, line, trailLost }))).toEqual([
+      { from: "src/handle.ts", to: "src/handle.ts", function: "Shape.area", line: 3, trailLost: severalVersions },
+      { from: "src/handle.ts", to: "src/handle.ts", function: "Shape.describe", line: 4, trailLost: severalVersions },
+      { from: "src/handle.ts", to: "src/shapes.ts", function: "Plain.size", line: 5, trailLost: undefined },
+    ]);
+  });
+
+  it("never turns calls into the language's own functions into stops", async () => {
+    const root = project({
+      "src/notes.ts": 'export function tidy(notes: string[]) {\n  console.log(notes.length);\n  return notes.map((note) => note.trim()).join(",");\n}\n',
+      "src/notes.test.ts": 'import { it } from "vitest";\nimport { tidy } from "./notes";\nit("tidies notes", () => tidy([" a "]));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(journeyOf(galaxy, "tidy")).toEqual([]);
+  });
+});
+
+function withoutReturns(galaxy: Galaxy): Galaxy {
+  return { ...galaxy, behaviours: galaxy.behaviours.map((behaviour) => ({ ...behaviour, journey: behaviour.journey.filter((step) => !step.returns) })) };
+}
+
+function byName<T extends { name: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 describe("code reader progress", () => {
   it("reports how many of the files it has read, ending at all of them", async () => {
     const root = project({

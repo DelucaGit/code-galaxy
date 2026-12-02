@@ -24,6 +24,7 @@ const galaxy: Galaxy = {
     { id: "pkg:react", folder: "pkg:react", kind: "neighbour-galaxy", alsoUses: [] },
   ],
   connections: [{ from: "src/main.ts", to: "src/math.ts", dataFlow: ["add: (a: number, b: number) => number"], importLines: [], usedExportLines: [] }],
+  behaviours: [],
 };
 
 const project = createFixtureProject(files);

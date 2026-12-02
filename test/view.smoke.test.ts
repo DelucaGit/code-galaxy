@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
+import { BRANCH_PATH_COLOURS, DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
 import { createFixtureProject } from "./fixture.js";
 
@@ -46,6 +46,23 @@ const smallGalaxy: Galaxy = {
     { from: "src/components/Button.tsx", to: "pkg:react", dataFlow: ["useState: any"], importLines: [{ start: 1, end: 1 }], usedExportLines: [] },
     // An import cycle: math.ts and Button.tsx use each other.
     { from: "src/lib/math.ts", to: "src/components/Button.tsx", dataFlow: ["Button: () => <b>Element</b>"], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 7, end: 10 }] },
+  ],
+  behaviours: [
+    {
+      name: "Button",
+      star: "src/components/Button.tsx",
+      tests: ["draws a button"],
+      journey: [
+        { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 2 },
+        { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 3 },
+      ],
+    },
+    {
+      name: "add",
+      star: "src/lib/math.ts",
+      tests: ["adds two numbers", "adds <b>zero</b>"],
+      journey: [{ from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 3 }],
+    },
   ],
 };
 
@@ -153,6 +170,7 @@ describe("galaxy view (smoke)", () => {
       "Blue pulses: data flowing out to a file that uses the selected star",
       "Gold and blue pulses: both ways (an import cycle)",
       "Lit-up code lines: gold for import lines, blue for used exports",
+      "Branch: in a journey, each path of a split has its own colour and a label with its condition",
     ]);
     // Each swatch is in the exact colour the view draws: the same constants, compared as the browser computes them.
     const computed = (colours: string[]) =>
@@ -179,6 +197,7 @@ describe("galaxy view (smoke)", () => {
       [usedBy],
       [uses, usedBy],
       [uses, usedBy],
+      [...BRANCH_PATH_COLOURS],
     ];
     const swatches = [];
     for (let entry = 0; entry < expectedSwatches.length; entry++) {
@@ -309,24 +328,7 @@ describe("galaxy view (smoke)", () => {
       }
       throw new Error(`The planet tooltip never showed ${expected}`);
     };
-    const clickStar = async (id: string, name = id.split("/").pop()!) => {
-      // The camera may still be moving, and the library finds what is under the pointer on pointer moves,
-      // so move onto the star until it stands still and its name (alone, not a connection's label) shows up, then click.
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const point = (await starOnScreen(id))!;
-        const offset = attempt % 2 ? 1.5 : 0;
-        await page.mouse.move(point.x - 4, point.y - 4);
-        await page.mouse.move(point.x + offset, point.y + offset, { steps: 4 });
-        await page.waitForTimeout(250);
-        const now = (await starOnScreen(id))!;
-        const stillThere = Math.hypot(now.x - point.x, now.y - point.y) < 1;
-        if (stillThere && ((await page.textContent(".float-tooltip-kap")) ?? "").trim() === name) {
-          await page.mouse.click(point.x + offset, point.y + offset);
-          return;
-        }
-      }
-      throw new Error(`Could not hover ${id}`);
-    };
+    const clickStar = (id: string, name?: string) => clickStarOn(page, id, name);
     const codeView = page.locator("#code-view");
     // Software rendering is slow, so the page can take a while to answer.
     const slow = { timeout: 10_000 };
@@ -674,10 +676,619 @@ describe("galaxy view (smoke)", () => {
     }
   }, 60_000);
 
+  it("lists the behaviours found through the tests next to the galaxy, largest journey first, each with its steps and its tests' names", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(server.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    expect(await page.isVisible("#behaviours")).toBe(true);
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([
+      { name: "Button", steps: "2 steps", tests: '"draws a button"' },
+      { name: "add", steps: "1 step", tests: '"adds two numbers", "adds <b>zero</b>"' },
+    ]);
+  }, 60_000);
+
+  it("counts only the calls into another star as a behaviour's steps, never its returns or stops", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const countedGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 2 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "add", line: 2, returns: true },
+              { from: "src/components/Button.tsx", to: "src/components/Button.tsx", function: "done", line: 4, trailLost: "The function is handed in from elsewhere." },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(countedGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(countedGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([
+      { name: "Button", steps: "1 step", tests: '"draws a button"' },
+    ]);
+  }, 60_000);
+
+  it("keeps a long behaviour list clear of the colour legend", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const manyBehaviours = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: Array.from({ length: 30 }, (_, index) => ({
+          name: `behaviour${index}`,
+          star: "src/lib/math.ts",
+          tests: ["does the first thing it should", "does the second thing it should"],
+          journey: [],
+        })),
+      },
+      sourceFiles,
+    );
+    onTestFinished(manyBehaviours.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(manyBehaviours.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+
+    const listBox = (await page.locator("#behaviours").boundingBox())!;
+    const legendBox = (await page.locator("#legend").boundingBox())!;
+    expect(overlaps(listBox, legendBox), "the behaviour list stays clear of the colour legend").toBe(false);
+    expect(listBox.height, "the list still shows several behaviours").toBeGreaterThan(100);
+  }, 60_000);
+
+  it("lines up a picked behaviour's stars in first-visit order, fades the rest, and puts them back on Esc or the close button", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    const lineUp = ["src/components/Button.tsx", "src/lib/math.ts", "pkg:react"];
+    const others = ["src/main.ts", "src/lib/math.test.ts"];
+    const opacityOf = (id: string) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starLook(id)!.opacity, id);
+    const galaxyOpacities = await Promise.all([...lineUp, ...others].map(opacityOf));
+    const backInTheGalaxy = async () => {
+      await page.waitForFunction(() => {
+        const hooks = globalThis as unknown as SmokeTestHooks;
+        return hooks.journey() === null && hooks.starsAwayFromTheirPlace().length === 0;
+      }, undefined, { timeout: 15_000 });
+      expect(await page.getAttribute("body", "data-mode")).toBe("galaxy");
+      await expect.poll(() => Promise.all([...lineUp, ...others].map(opacityOf)), { message: "every star shines as before", timeout: 10_000 }).toEqual(galaxyOpacities);
+    };
+    const pickButtonBehaviour = async () => {
+      await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+      await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+      expect(await page.getAttribute("body", "data-mode")).toBe("journey");
+    };
+
+    await pickButtonBehaviour();
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journey())).toEqual({ behaviour: "Button", lineUp, settled: true });
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).starsAwayFromTheirPlace()), "only the journey's stars left the galaxy").toEqual(
+      [...lineUp].sort(),
+    );
+    const points = await Promise.all(lineUp.map((id) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id)!, id)));
+    const sideBox = (await page.locator("#side").boundingBox())!;
+    const across = points.at(-1)!.x - points[0]!.x;
+    for (const [index, point] of points.entries()) {
+      expect(point.x, `${lineUp[index]} is right of the side panel`).toBeGreaterThan(sideBox.x + sideBox.width);
+      expect(point.x, `${lineUp[index]} is on screen`).toBeLessThan(1280);
+      expect(point.y, `${lineUp[index]} is on screen`).toBeGreaterThan(0);
+      expect(point.y, `${lineUp[index]} is on screen`).toBeLessThan(800);
+      if (index > 0) expect(point.x - points[index - 1]!.x, "each star stands right of the one visited before it").toBeGreaterThan(across / 4);
+      expect(Math.abs(point.y - points[0]!.y), "the stars line up on a gentle curve").toBeLessThan(across / 4);
+    }
+    for (const id of lineUp) expect(await opacityOf(id), `${id} shines`).toBeGreaterThanOrEqual(0.45);
+    for (const id of others) expect(await opacityOf(id), `${id} fades`).toBeLessThan(0.1);
+
+    await page.keyboard.press("Escape");
+    await backInTheGalaxy();
+
+    await pickButtonBehaviour();
+    await page.click("#journey-close");
+    await backInTheGalaxy();
+
+    await clickStarOn(page, "src/lib/math.ts");
+    await page.waitForSelector('body[data-selected-star="src/lib/math.ts"]', { timeout: 10_000 });
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("steps through a journey one step at a time, building up the road travelled, with calls above the stars and returns below", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "add", line: 9, returns: true },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+
+    const currentStep = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep());
+    const arcStates = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs().map((arc) => arc.state));
+    const expectStep = async (number: number, functionName: string, states: string[], pulseLabel = functionName) => {
+      expect(await currentStep()).toMatchObject({ number, total: 3, function: functionName });
+      expect(await page.textContent("#journey .journey-counter")).toBe(`Step ${number} of 3`);
+      expect(await arcStates()).toEqual(states);
+      await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse carries the function's name" }).toBe(pulseLabel);
+    };
+
+    await expectStep(1, "add", ["current", "hinted", "hidden"]);
+    await page.waitForTimeout(1500);
+    expect((await currentStep())?.number, "nothing plays by itself").toBe(1);
+
+    await page.keyboard.press("ArrowRight");
+    await expectStep(2, "add", ["travelled", "current", "hinted"], "← add");
+    expect(await currentStep(), "a return is a step of its own").toEqual({ number: 2, total: 3, function: "add", returns: true });
+
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            (globalThis as unknown as SmokeTestHooks).journeyArcs().map((arc) => Math.round(arc.opacity * 100) / 100),
+          ),
+        { message: "a travelled step stays faint, the current one is bright, the next is hinted", timeout: 10_000 },
+      )
+      .toSatisfy((opacities: number[]) => opacities[1]! > 0.8 && opacities[0]! > opacities[2]! && opacities[2]! > 0 && opacities[0]! < 0.5);
+
+    const pulse = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyPulseOnScreen()))!;
+    const labelBox = (await page.locator(".journey-pulse-label").boundingBox())!;
+    const labelCentre = { x: labelBox.x + labelBox.width / 2, y: labelBox.y + labelBox.height / 2 };
+    expect(Math.hypot(labelCentre.x - pulse.x, labelCentre.y - pulse.y), "the function name sits next to the pulse").toBeLessThan(80);
+
+    await page.click("#journey-next");
+    await expectStep(3, "useState", ["travelled", "travelled", "current"]);
+    expect(await page.isDisabled("#journey-next"), "there is no step after the last").toBe(true);
+    await page.keyboard.press("ArrowRight");
+    expect((await currentStep())?.number).toBe(3);
+
+    const arcs = await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs());
+    const journeySteps = [
+      ["src/components/Button.tsx", "src/lib/math.ts"],
+      ["src/lib/math.ts", "src/components/Button.tsx"],
+      ["src/components/Button.tsx", "pkg:react"],
+    ];
+    for (const [index, [from, to]] of journeySteps.entries()) {
+      const ends = await Promise.all([from!, to!].map((id) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id)!, id)));
+      const middle = arcs[index]!.middleOnScreen.y;
+      if (index === 1) expect(middle, `the return ${from} -> ${to} arcs below the line of stars`).toBeGreaterThan(Math.max(ends[0]!.y, ends[1]!.y) + 10);
+      else expect(middle, `the call ${from} -> ${to} arcs above the line of stars`).toBeLessThan(Math.min(ends[0]!.y, ends[1]!.y) - 10);
+    }
+
+    await page.keyboard.press("ArrowLeft");
+    await expectStep(2, "add", ["travelled", "current", "hinted"], "← add");
+    await page.click("#journey-previous");
+    await expectStep(1, "add", ["current", "hinted", "hidden"]);
+    expect(await page.isDisabled("#journey-previous"), "there is no step before the first").toBe(true);
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
+    expect(await page.isHidden(".journey-pulse-label"), "the pulse's name leaves with the journey").toBe(true);
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("shows the data going in and coming back while a step's arc or pulse is hovered", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, data: { in: ["a: number", "b: number"], out: "number" } },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    const shownStepData = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStepData());
+    const moveAway = () => page.mouse.move(1250, 780, { steps: 3 });
+
+    expect(await shownStepData(), "the picture stays calm until a step is hovered").toBeNull();
+    const firstArc = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs()))[0]!.middleOnScreen;
+    await page.mouse.move(firstArc.x - 4, firstArc.y - 4);
+    await page.mouse.move(firstArc.x, firstArc.y, { steps: 4 });
+    await expect.poll(shownStepData, { message: "hovering a step's arc shows its data" }).toBe("a: number, b: number → number");
+    expect(await page.textContent(".journey-step-data")).toBe("a: number, b: number → number");
+
+    await moveAway();
+    await expect.poll(shownStepData, { message: "moving away hides the data again" }).toBeNull();
+    expect(await page.isHidden(".journey-step-data")).toBe(true);
+
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(1000);
+    const pulse = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyPulseOnScreen()))!;
+    await page.mouse.move(pulse.x - 4, pulse.y - 4);
+    await page.mouse.move(pulse.x, pulse.y, { steps: 4 });
+    await expect.poll(shownStepData, { message: "hovering the pulse shows its step's data, or says there is none" }).toBe("No type information for this step");
+
+    await page.keyboard.press("Escape");
+    await expect.poll(shownStepData, { message: "the data leaves with the journey" }).toBeNull();
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("lets the code view follow a journey, lighting up the line of each call and, on a return, the line of the call it goes back to", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 1 },
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "Button", line: 1, returns: true },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+
+    const codeViewShows = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).codeViewShows());
+    const expectCodeViewAt = (file: string, line: number) =>
+      expect.poll(codeViewShows, { message: `the code view shows ${file} with line ${line} lit up`, timeout: 10_000 }).toEqual({ file, lines: [line] });
+
+    expect(await codeViewShows(), "the code view stays closed until it is opened").toBeNull();
+    await page.click("#journey-code");
+    await expectCodeViewAt("src/components/Button.tsx", 9);
+    expect(await page.getAttribute("#journey-code", "aria-pressed")).toBe("true");
+
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    const codeViewLeft = (await page.locator("#code-view").boundingBox())!.x;
+    for (const id of ["src/components/Button.tsx", "src/lib/math.ts"]) {
+      const star = (await page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id)!, id))!;
+      expect(star.x, `${id} is not hidden behind the code view`).toBeLessThan(codeViewLeft);
+    }
+
+    await page.keyboard.press("ArrowRight");
+    await expectCodeViewAt("src/lib/math.ts", 1);
+    await page.click("#journey-next");
+    await expectCodeViewAt("src/lib/math.ts", 1);
+    await page.click("#journey-next");
+    await expectCodeViewAt("src/components/Button.tsx", 8);
+    await page.keyboard.press("ArrowLeft");
+    await expectCodeViewAt("src/lib/math.ts", 1);
+    await page.keyboard.press("ArrowLeft");
+
+    await page.click("#code-view .x");
+    expect(await codeViewShows(), "closing the code view leaves just the galaxy").toBeNull();
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journey()?.behaviour), "the journey stays open").toBe("Button");
+    expect(await page.getAttribute("#journey-code", "aria-pressed")).toBe("false");
+    await page.keyboard.press("ArrowLeft");
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep()?.number), "stepping works as before").toBe(1);
+    expect(await codeViewShows()).toBeNull();
+
+    await page.click("#journey-code");
+    await expectCodeViewAt("src/components/Button.tsx", 9);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey() === null, undefined, { timeout: 10_000 });
+    expect(await codeViewShows(), "the code view leaves with the journey").toBeNull();
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("marks a step that repeats in a loop next to its function name", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, repeated: true },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() !== null, undefined, { timeout: 15_000 });
+    const currentStep = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep());
+
+    expect(await currentStep()).toEqual({ number: 1, total: 2, function: "add", repeated: true });
+    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "the pulse says the call repeats", timeout: 10_000 }).toBe("add ↻ repeats");
+
+    await page.keyboard.press("ArrowRight");
+    expect(await currentStep()).toEqual({ number: 2, total: 2, function: "Button" });
+    await expect.poll(() => page.textContent(".journey-pulse-label"), { message: "a single call carries only its name", timeout: 10_000 }).toBe("Button");
+  }, 60_000);
+
+  it("shows why the trail is lost next to the pulse when stepping onto a stop", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const pickedFromData = "The function is picked from data: which one runs is only known when the code runs.";
+    const handedToReact = "add is handed to react, which calls it later.";
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9 },
+              { from: "src/lib/math.ts", to: "src/lib/math.ts", function: "handlers[kind]", line: 2, trailLost: pickedFromData },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8, trailLost: handedToReact },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    const trailLost = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyTrailLost());
+
+    expect(await trailLost(), "a step the code reader could follow is no stop").toBeNull();
+    expect(await page.isHidden(".journey-trail-lost")).toBe(true);
+
+    await page.keyboard.press("ArrowRight");
+    expect(await trailLost()).toBe(pickedFromData);
+    await expect.poll(() => page.isVisible(".journey-trail-lost"), { message: "the reason is shown", timeout: 10_000 }).toBe(true);
+    expect(await page.textContent(".journey-trail-lost")).toBe(pickedFromData);
+    expect(await page.textContent(".journey-pulse-label")).toBe("handlers[kind]");
+    await page.waitForTimeout(800);
+    const pulse = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyPulseOnScreen()))!;
+    const reasonBox = (await page.locator(".journey-trail-lost").boundingBox())!;
+    const nearestPointOfReason = {
+      x: Math.min(Math.max(pulse.x, reasonBox.x), reasonBox.x + reasonBox.width),
+      y: Math.min(Math.max(pulse.y, reasonBox.y), reasonBox.y + reasonBox.height),
+    };
+    expect(Math.hypot(nearestPointOfReason.x - pulse.x, nearestPointOfReason.y - pulse.y), "the reason sits next to the pulse").toBeLessThan(80);
+
+    await page.keyboard.press("ArrowRight");
+    expect(await trailLost()).toBe(handedToReact);
+    await expect.poll(() => page.textContent(".journey-trail-lost"), { timeout: 10_000 }).toBe(handedToReact);
+
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    expect(await trailLost()).toBeNull();
+    expect(await page.isHidden(".journey-trail-lost"), "the reason leaves when stepping off the stop").toBe(true);
+
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
+    expect(await trailLost()).toBeNull();
+    expect(await page.isHidden(".journey-trail-lost"), "the reason leaves with the journey").toBe(true);
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("gives each path of a branch its own colour and a label with its condition", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const split = { star: "src/components/Button.tsx", line: 7 };
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 8, branch: { ...split, path: 0, condition: "count > 0" } },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 9, branch: { ...split, path: 1, condition: "else" } },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+
+    const arcs = await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyArcs());
+    expect(arcs.map(({ branch, colour }) => ({ branch, colour }))).toEqual([
+      { branch: { path: 0, condition: "count > 0" }, colour: BRANCH_PATH_COLOURS[0] },
+      { branch: { path: 1, condition: "else" }, colour: BRANCH_PATH_COLOURS[1] },
+      { branch: null, colour: STARLIGHT_COLOUR },
+    ]);
+    const meaningfulColours = [STARLIGHT_COLOUR, ...Object.values(DIRECTION_COLOURS), BRANCH_PATH_COLOURS[0], BRANCH_PATH_COLOURS[1]];
+    expect(new Set(meaningfulColours).size, "the paths differ from each other, from white and from gold and blue").toBe(meaningfulColours.length);
+
+    const labels = page.locator(".journey-branch-label");
+    await expect.poll(() => labels.evaluateAll((elements) => elements.filter((element) => !(element as unknown as { hidden: boolean }).hidden).map((element) => element.textContent))).toEqual(["count > 0", "else"]);
+    const labelColours = await labels.evaluateAll((elements) => elements.map((element) => (globalThis as unknown as BrowserStyle).getComputedStyle(element).color));
+    const computedColour = (colour: string) =>
+      page.evaluate((colour) => {
+        const { document, getComputedStyle } = globalThis as unknown as BrowserStyle;
+        const probe = document.createElement("i");
+        probe.style.color = colour;
+        document.body.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return value;
+      }, colour);
+    expect(labelColours, "each label is in its path's colour").toEqual([await computedColour(BRANCH_PATH_COLOURS[0]), await computedColour(BRANCH_PATH_COLOURS[1])]);
+    const firstLabel = (await labels.first().boundingBox())!;
+    const firstMiddle = arcs[0]!.middleOnScreen;
+    expect(Math.hypot(firstLabel.x + firstLabel.width / 2 - firstMiddle.x, firstLabel.y + firstLabel.height / 2 - firstMiddle.y), "a label sits at its arc").toBeLessThan(80);
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journeyStep() === null, undefined, { timeout: 10_000 });
+    expect(await labels.count(), "the labels leave with the journey").toBe(0);
+    expect(errors).toEqual([]);
+  }, 90_000);
+
+  it("opens a star during a journey to show the calls folded inside its visit, in run order, and closes it again at the same step", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const journeyGalaxy = await serveGalaxy(
+      {
+        ...smallGalaxy,
+        behaviours: [
+          {
+            name: "Button",
+            star: "src/components/Button.tsx",
+            tests: ["draws a button"],
+            foldedCalls: ["setUp"],
+            journey: [
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "add", line: 9, foldedCalls: ["round", "clamp"] },
+              { from: "src/lib/math.ts", to: "src/components/Button.tsx", function: "Button", line: 2, foldedCalls: ["render"] },
+              { from: "src/components/Button.tsx", to: "src/lib/math.ts", function: "Button", line: 2, returns: true },
+              { from: "src/components/Button.tsx", to: "pkg:react", function: "useState", line: 8 },
+            ],
+          },
+        ],
+      },
+      sourceFiles,
+    );
+    onTestFinished(journeyGalaxy.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(journeyGalaxy.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.click('li.behaviour[data-star="src/components/Button.tsx"] button');
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).journey()?.settled === true, undefined, { timeout: 15_000 });
+    await page.keyboard.press("ArrowRight");
+
+    const openedStar = () => page.evaluate(() => (globalThis as unknown as SmokeTestHooks).openedStar());
+    const shownCalls = () => page.locator("#journey-star .journey-star-call").allTextContents();
+    const stepNumber = async () => (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journeyStep()))?.number;
+
+    await clickStarOn(page, "src/lib/math.ts");
+    await expect.poll(openedStar, { timeout: 10_000 }).toEqual({ star: "src/lib/math.ts", foldedCalls: ["round", "clamp"] });
+    expect(await page.isVisible("#journey-star")).toBe(true);
+    expect(await shownCalls(), "the calls folded inside, in run order").toEqual(["round", "clamp"]);
+    expect(await page.getAttribute("body", "data-selected-star"), "no solar system opens in journey mode").toBeFalsy();
+
+    await clickStarOn(page, "src/lib/math.ts");
+    await expect.poll(openedStar, { message: "clicking the star again closes it", timeout: 10_000 }).toBeNull();
+    expect(await page.isHidden("#journey-star")).toBe(true);
+    expect(await stepNumber(), "the journey stays at the same step").toBe(2);
+
+    await clickStarOn(page, "src/components/Button.tsx");
+    await expect.poll(openedStar, { message: "the visit the current step arrived at", timeout: 10_000 }).toEqual({ star: "src/components/Button.tsx", foldedCalls: ["render"] });
+    await page.keyboard.press("Escape");
+    await expect.poll(openedStar, { message: "Esc closes the star", timeout: 10_000 }).toBeNull();
+    expect((await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).journey()))?.behaviour, "Esc closes only the star").toBe("Button");
+    expect(await stepNumber()).toBe(2);
+
+    await page.keyboard.press("ArrowRight");
+    await clickStarOn(page, "src/lib/math.ts");
+    await expect.poll(openedStar, { message: "a return goes back to the visit it left", timeout: 10_000 }).toEqual({ star: "src/lib/math.ts", foldedCalls: ["round", "clamp"] });
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await clickStarOn(page, "src/components/Button.tsx");
+    await expect.poll(openedStar, { message: "the first star's own visit", timeout: 10_000 }).toEqual({ star: "src/components/Button.tsx", foldedCalls: ["setUp"] });
+
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (globalThis as unknown as SmokeTestHooks).backInGalaxyMode(), undefined, { timeout: 30_000 });
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).starsAwayFromTheirPlace())).toEqual([]);
+    expect(await page.isHidden("#journey-star")).toBe(true);
+    await clickStarOn(page, "src/lib/math.ts");
+    await page.waitForSelector('body[data-selected-star="src/lib/math.ts"]', { timeout: 10_000 });
+    expect(errors).toEqual([]);
+  }, 150_000);
+
   it("draws a sun even when it is the only star", async (context) => {
     if (skipReason) return context.skip(skipReason);
     const loneSun = await serveGalaxy(
-      { codebase: "lone-sun", stars: [{ id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] }], connections: [] },
+      { codebase: "lone-sun", stars: [{ id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] }], connections: [], behaviours: [] },
       { "src/main.ts": "console.log(1);\n" },
     );
     onTestFinished(loneSun.close);
@@ -689,6 +1300,8 @@ describe("galaxy view (smoke)", () => {
       const hooks = globalThis as unknown as SmokeTestHooks;
       return { look: hooks.starLook("src/main.ts")?.look, size: hooks.starSize("src/main.ts") };
     });
+    expect(await page.isHidden("#behaviours"), "a codebase without tests shows no behaviour list").toBe(true);
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).listedBehaviours())).toEqual([]);
     expect(hooks.look).toBe("sun");
     expect(hooks.size, "the sun is at least as large as an entry point's starlight").toBeGreaterThanOrEqual(2 * 1.3 * 1.9);
   }, 60_000);
@@ -708,6 +1321,7 @@ describe("galaxy view (smoke)", () => {
           ...planetIds.map((id) => connection("src/main.ts", id)),
           ...planetIds.slice(1).map((id) => connection("src/a.ts", id)),
         ],
+        behaviours: [],
       },
       Object.fromEntries(["src/main.ts", ...planetIds].map((id) => [id, "export const x = 1;\n"])),
     );
@@ -741,6 +1355,36 @@ describe("galaxy view (smoke)", () => {
     expect(planetsOffScreen, "planets outside the 3D area").toEqual([]);
   }, 60_000);
 });
+
+type TooltipPage = { document: { querySelector(selector: string): { textContent: string | null } | null } };
+
+async function clickStarOn(page: Page, id: string, name = id.split("/").pop()!): Promise<void> {
+  const starOnScreen = () => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starOnScreen(id), id);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const point = (await starOnScreen())!;
+    const offset = attempt % 2 ? 1.5 : 0;
+    await page.mouse.move(point.x - 4, point.y - 4);
+    await page.mouse.move(point.x + offset, point.y + offset, { steps: 4 });
+    await page.waitForTimeout(250);
+    const hovered = await page
+      .waitForFunction(
+        (name) => (globalThis as unknown as TooltipPage).document.querySelector(".float-tooltip-kap")?.textContent?.trim() === name,
+        name,
+        { timeout: 2_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const now = (await starOnScreen())!;
+    const stillThere = Math.hypot(now.x - point.x, now.y - point.y) < 1;
+    if (hovered && stillThere) {
+      await page.mouse.click(point.x + offset, point.y + offset);
+      return;
+    }
+  }
+  throw new Error(`Could not hover ${id}`);
+}
 
 async function serveGalaxy(galaxy: Galaxy, files: Record<string, string>): Promise<{ url: string; close: () => Promise<void> }> {
   const codebase = createFixtureProject(files);

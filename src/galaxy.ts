@@ -32,8 +32,43 @@ export type Connection = {
   usedExportLines: LineRange[];
 };
 
+export type Branch = {
+  star: string;
+  line: number;
+  path: number;
+  condition: string;
+};
+
+export type Step = {
+  from: string;
+  to: string;
+  function: string;
+  line: number;
+  trailLost?: string;
+  data?: StepData;
+  repeated?: true;
+  branch?: Branch;
+  foldedCalls?: string[];
+  returns?: true;
+};
+
+export type StepData = { in: string[]; out: string };
+
+export type Behaviour = {
+  name: string;
+  star: string;
+  tests: string[];
+  journey: Step[];
+  foldedCalls?: string[];
+};
+
+export function callsIntoAnotherStar(journey: Step[]): number {
+  return journey.filter((step) => !step.returns && !step.trailLost).length;
+}
+
 export type Galaxy = {
   codebase: string;
   stars: Star[];
   connections: Connection[];
+  behaviours: Behaviour[];
 };

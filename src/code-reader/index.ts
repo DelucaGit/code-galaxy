@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Project, ts, type SourceFile } from "ts-morph";
 import { NEIGHBOUR_GALAXY_PREFIX, type Connection, type Galaxy, type Star, type StarKind } from "../galaxy.js";
+import { behavioursFoundThroughEntryPoints, behavioursFoundThroughTests, isTestSupport } from "./behaviours.js";
 import { formatImportedName } from "./data-flow.js";
 import { ALWAYS_HIDDEN, hiddenFileRule, readGalaxignore, type Galaxignore } from "./hidden.js";
 import { moduleReferencesOf, type ModuleReference } from "./module-references.js";
@@ -162,10 +163,29 @@ async function readCodebase(
     await reportProgress(onProgress, index + 1, files.length);
   }
 
+  const testStarIds = new Set(stars.filter((star) => star.kind === "test-star").map((star) => star.id));
+  const appStarIds = new Set(
+    stars.filter((star) => star.kind !== "test-star" && !isTestSupport(star.id)).map((star) => star.id),
+  );
+  const appStarOf = (file: SourceFile) => (appStarIds.has(idOf(file)) ? idOf(file) : undefined);
+  const testStars = files.filter((file) => testStarIds.has(idOf(file)));
+  const entryPointIds = new Set(stars.filter((star) => star.kind === "entry-point").map((star) => star.id));
+  const entryPoints = files.filter((file) => entryPointIds.has(idOf(file)));
+
+  const neighbourGalaxyOf = (specifier: string) => {
+    const packageName = packageNameOf(specifier);
+    const id = `${NEIGHBOUR_GALAXY_PREFIX}${packageName}`;
+    return packageName && neighbourGalaxies.has(id) ? id : undefined;
+  };
+
   return {
     codebase: basename(root),
     stars: [...stars, ...neighbourGalaxies.values()],
     connections,
+    behaviours:
+      testStars.length > 0
+        ? behavioursFoundThroughTests(testStars, appStarOf, neighbourGalaxyOf)
+        : behavioursFoundThroughEntryPoints(entryPoints, appStarOf, neighbourGalaxyOf),
   };
 }
 
