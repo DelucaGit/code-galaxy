@@ -12,6 +12,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-view.mjs",
     "test": "vitest run",
+    "test:fast": "vitest run --exclude test/view.smoke.test.ts",
+    "check": "npm run typecheck && npm run build && npm test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/view/tsconfig.json"
   },
   "engines": {
@@ -24,10 +26,12 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/prismjs": "^1.26.6",
     "@types/three": "^0.187.0",
     "3d-force-graph": "^1.80.3",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.65.1",
+    "prismjs": "^1.30.0",
     "three": "^0.187.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

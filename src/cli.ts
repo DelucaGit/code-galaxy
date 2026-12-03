@@ -11,26 +11,30 @@ import { askForSubfolder } from "./subfolder-question.js";
 const VIEW_DIR = join(dirname(fileURLToPath(import.meta.url)), "view");
 
 async function main(): Promise<void> {
-  const galaxy = await findGalaxy(resolve(process.argv[2] ?? process.cwd()));
-  if (!galaxy) {
+  const found = await findGalaxy(resolve(process.argv[2] ?? process.cwd()));
+  if (!found) {
     process.exitCode = 1;
     return;
   }
+  const { galaxy, codebaseRoot } = found;
 
   console.log(`Found ${galaxy.stars.length} stars and ${galaxy.connections.length} connections.`);
-  const server = await startGalaxyServer(galaxy, VIEW_DIR);
+  const server = await startGalaxyServer(galaxy, VIEW_DIR, { codebaseRoot });
   console.log(`The galaxy is at ${server.url} (press Ctrl+C to stop).`);
   if (!process.env.CODE_GALAXY_NO_OPEN) openBrowser(server.url);
 }
 
-/** Reads the codebase in the folder, asking the subfolder question when needed. */
-async function findGalaxy(folder: string, skipSubfolderNotice = false): Promise<Galaxy | undefined> {
+/** Reads the codebase in the folder, asking the subfolder question when needed. Also gives the folder that was read. */
+async function findGalaxy(
+  folder: string,
+  skipSubfolderNotice = false,
+): Promise<{ galaxy: Galaxy; codebaseRoot: string } | undefined> {
   console.log(`Reading the code in ${folder} …`);
   const result = await readGalaxy(folder, { onProgress: showProgress, skipSubfolderNotice });
 
   switch (result.kind) {
     case "galaxy":
-      return result.galaxy;
+      return { galaxy: result.galaxy, codebaseRoot: folder };
     case "no-code":
       console.log(result.message);
       return undefined;

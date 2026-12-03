@@ -517,13 +517,21 @@ describe("code reader data flow", () => {
 });
 
 describe("code reader neighbour galaxies", () => {
+  /** Each neighbour galaxy with what the codebase uses from it: the names on the connections' data flow. */
   const neighbourGalaxies = (galaxy: Galaxy) =>
     galaxy.stars
       .filter((star) => star.kind === "neighbour-galaxy")
-      .map((star) => ({ id: star.id, planets: star.planets.map((p) => `${p.kind} ${p.name}`).sort() }))
+      .map((star) => ({
+        id: star.id,
+        uses: [
+          ...new Set(
+            galaxy.connections.filter((c) => c.to === star.id).flatMap((c) => c.dataFlow.map((n) => n.split(": ")[0]!)),
+          ),
+        ].sort(),
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
 
-  it("makes one neighbour galaxy per imported package, with the used names as planets", async () => {
+  it("makes one neighbour galaxy per imported package, with the used names on its connections' data flow", async () => {
     const root = project({
       "src/App.tsx": 'import React, { useState } from "react";\nimport { createClient } from "@supabase/supabase-js";\nexport const x = [React, useState, createClient];\n',
       "src/Counter.tsx": 'import { useEffect, useState } from "react";\nimport { thing } from "@supabase/supabase-js/dist/module";\nexport const y = [useEffect, useState, thing];\n',
@@ -532,8 +540,8 @@ describe("code reader neighbour galaxies", () => {
     const galaxy = await readGalaxyData(root);
 
     expect(neighbourGalaxies(galaxy)).toEqual([
-      { id: "pkg:@supabase/supabase-js", planets: ["import createClient", "import thing"] },
-      { id: "pkg:react", planets: ["import React", "import useEffect", "import useState"] },
+      { id: "pkg:@supabase/supabase-js", uses: ["createClient", "thing"] },
+      { id: "pkg:react", uses: ["React", "useEffect", "useState"] },
     ]);
     const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort();
     expect(connections).toEqual([
@@ -552,7 +560,7 @@ describe("code reader neighbour galaxies", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:chalk", planets: ["import chalk"] }]);
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:chalk", uses: ["chalk"] }]);
     expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:chalk"]);
   });
 
@@ -565,7 +573,7 @@ describe("code reader neighbour galaxies", () => {
 
     const galaxy = await readGalaxyData(root);
 
-    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", planets: ["import z"] }]);
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", uses: ["z"] }]);
     expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:zod"]);
   });
 
@@ -591,60 +599,180 @@ describe("code reader neighbour galaxies", () => {
   });
 });
 
-describe("code reader planets", () => {
-  const planetsOf = (galaxy: Galaxy, id: string) =>
-    galaxy.stars.find((star) => star.id === id)!.planets.map((p) => `${p.kind} ${p.name}`).sort();
+describe("code reader import lines", () => {
+  /** The import lines on the connection between two stars. */
+  function importLinesOn(galaxy: Galaxy, from: string, to: string) {
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.importLines;
+  }
 
-  it("gives each exported declaration of a star a planet of the right kind", async () => {
+  it("gives a single-line import one range in the importing file", async () => {
     const root = project({
-      "src/things.tsx": [
-        "export function login(email: string) { return email; }",
-        "export function Header() { return null; }",
-        "export const add = (a: number, b: number) => a + b;",
-        "export const Footer = () => null;",
-        "export const limit = 3;",
-        "export interface User { name: string }",
-        "export type Id = string;",
-        "export class Store {}",
-        "export enum Color { Red }",
-        "function hidden() {}",
-        "",
-      ].join("\n"),
+      "src/math.ts": "export const one = 1;\n",
+      "src/main.ts": 'console.log("start");\nimport { one } from "./math";\nconsole.log(one);\n',
     });
 
     const galaxy = await readGalaxyData(root);
 
-    expect(planetsOf(galaxy, "src/things.tsx")).toEqual([
-      "class Store",
-      "component Footer",
-      "component Header",
-      "enum Color",
-      "function add",
-      "function login",
-      "type Id",
-      "type User",
-      "variable limit",
+    expect(importLinesOn(galaxy, "src/main.ts", "src/math.ts")).toEqual([{ start: 2, end: 2 }]);
+  });
+
+  it("gives a multi-line import one range over all its lines", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\nexport const two = 2;\n",
+      "src/main.ts": 'import {\n  one,\n  two,\n} from "./math";\nconsole.log(one, two);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/main.ts", "src/math.ts")).toEqual([{ start: 1, end: 4 }]);
+  });
+
+  it("gives export … from declarations, require() and import() calls their own lines", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\n",
+      "src/barrel.ts": '// re-exports\nexport { one } from "./math";\n',
+      "src/old.cjs": "\n\nconst { one } = require(\"./math\");\nmodule.exports = { one };\n",
+      "src/lazy.ts": 'export async function later() {\n  return import(\n    "./math"\n  );\n}\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/barrel.ts", "src/math.ts")).toEqual([{ start: 2, end: 2 }]);
+    expect(importLinesOn(galaxy, "src/old.cjs", "src/math.ts")).toEqual([{ start: 3, end: 3 }]);
+    expect(importLinesOn(galaxy, "src/lazy.ts", "src/math.ts")).toEqual([{ start: 2, end: 4 }]);
+  });
+
+  it("gives a file that imports the same file twice two ranges, side-effect imports included", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\n",
+      "src/main.ts": 'import "./math";\nconsole.log("between");\nimport { one } from "./math";\nconsole.log(one);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/main.ts", "src/math.ts")).toEqual([
+      { start: 1, end: 1 },
+      { start: 3, end: 3 },
     ]);
   });
 
-  it("gives each planet its type, functions as signatures", async () => {
+  it("gives a connection to a neighbour galaxy import lines but no used export lines", async () => {
     const root = project({
-      "src/auth.ts": [
-        "export interface User { name: string; age?: number }",
-        "export function login(email: string, remember?: boolean): Promise<User> { return null!; }",
-        "export const retries = 3;",
-        "",
-      ].join("\n"),
+      "src/main.ts": 'console.log("start");\nimport { useState } from "react";\nconsole.log(useState);\n',
     });
 
     const galaxy = await readGalaxyData(root);
 
-    const planets = galaxy.stars.find((star) => star.id === "src/auth.ts")!.planets;
-    expect(Object.fromEntries(planets.map((p) => [p.name, p.type]))).toEqual({
-      User: "{ name: string; age?: number }",
-      login: "(email: string, remember?: boolean) => Promise<User>",
-      retries: "number",
+    const connection = galaxy.connections.find((c) => c.from === "src/main.ts" && c.to === "pkg:react");
+    expect(connection?.importLines).toEqual([{ start: 2, end: 2 }]);
+    expect(connection?.usedExportLines).toEqual([]);
+  });
+});
+
+describe("code reader used export lines", () => {
+  /** The used export lines on the connection between two stars. */
+  function usedExportLinesOn(galaxy: Galaxy, from: string, to: string) {
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.usedExportLines;
+  }
+
+  /** A file with one export of each kind, and the lines each one covers. */
+  const things = [
+    "export function add(a: number, b: number): number {", // 1
+    "  return a + b;",
+    "}",
+    "export class Counter {", // 4
+    "  count = 0;",
+    "}",
+    "export interface User {", // 7
+    "  name: string;",
+    "}",
+    "export type Id = string;", // 10
+    "export const limits = {", // 11
+    "  max: 10,",
+    "};",
+    "export default function main() {}", // 14
+    "",
+  ].join("\n");
+  const lines = {
+    add: { start: 1, end: 3 },
+    Counter: { start: 4, end: 6 },
+    User: { start: 7, end: 9 },
+    Id: { start: 10, end: 10 },
+    limits: { start: 11, end: 13 },
+    main: { start: 14, end: 14 },
+  };
+
+  it("points named imports at the whole exported function, class, interface, type alias and const statement", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import { add, Counter, type User, type Id, limits as caps } from "./things";\nexport const all = (u: User, i: Id) => [add, Counter, caps, u, i];\n',
     });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual([lines.add, lines.Counter, lines.User, lines.Id, lines.limits]);
+  });
+
+  it("points a default import at the default export", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import start from "./things";\nstart();\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual([lines.main]);
+  });
+
+  it("points a namespace import and a whole-module require() at all exports", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import * as everything from "./things";\nconsole.log(everything);\n',
+      "src/old.cjs": 'const everything = require("./things");\nmodule.exports = everything;\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const all = [lines.add, lines.Counter, lines.User, lines.Id, lines.limits, lines.main];
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual(all);
+    expect(usedExportLinesOn(galaxy, "src/old.cjs", "src/things.ts")).toEqual(all);
+  });
+
+  it("points an import through a barrel file at the barrel's re-export lines", async () => {
+    const root = project({
+      "src/lib/math.ts": "export function add(a: number, b: number): number { return a + b; }\nexport const PI = 3;\n",
+      "src/lib/index.ts": '// the lib\nexport { add } from "./math";\nexport { PI } from "./math";\n',
+      "src/main.ts": 'import { add } from "./lib";\nconsole.log(add(1, 2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/lib/index.ts")).toEqual([{ start: 2, end: 2 }]);
+  });
+
+  it("uses no exports for a side-effect import", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import "./things";\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual([]);
+  });
+});
+
+describe("code reader stars", () => {
+  it("gives stars and neighbour galaxies no planets: planets are connected files, worked out by the view", async () => {
+    const root = project({
+      "src/things.tsx": 'import { useState } from "react";\nexport function Header() { return useState; }\nexport type Id = string;\n',
+      "src/main.ts": 'import { Header } from "./things";\nconsole.log(Header);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((star) => star.id).sort()).toEqual(["pkg:react", "src/main.ts", "src/things.tsx"]);
+    for (const star of galaxy.stars) expect(star).not.toHaveProperty("planets");
   });
 });
 

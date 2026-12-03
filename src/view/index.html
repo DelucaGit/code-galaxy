@@ -6,7 +6,8 @@
 <title>Code Galaxy</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --bg:#02030a; --panel:#0d1020ee; --text:#e6e9f5; --dim:#8b91ad; --line:#252a45; --uses:#ffcf7a; --used-by:#7ab8ff; }
+  :root { --bg:#000000; --panel:#0d1020ee; --text:#e6e9f5; --dim:#8b91ad; --line:#252a45; }
+  /* --uses and --used-by are set at start-up from DIRECTION_COLOURS (colours.ts), so they cannot drift. */
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; overflow:hidden; }
   #galaxy { position:fixed; inset:0; }
@@ -17,22 +18,49 @@
   [hidden] { display:none !important; }
   code { font:12px ui-monospace, monospace; color:#b9c3ff; word-break:break-word; }
   .sub { color:var(--dim); font-size:12px; }
-  #side-panel { position:fixed; top:12px; right:12px; bottom:12px; width:390px; max-width:calc(100vw - 24px); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; z-index:3; }
-  /* Narrow windows: the panel is a bottom sheet, and the 3D area sits above it. */
-  @media (max-width: 800px) { #side-panel { top:auto; left:12px; width:auto; max-width:none; height:45vh; } }
-  #side-panel h2 { margin:0 28px 2px 0; font-size:15px; word-break:break-all; }
-  #side-panel .path { word-break:break-all; }
-  #side-panel h3 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:14px 0 4px; }
-  #side-panel .tag { display:inline-block; font-size:11px; padding:1px 7px; border-radius:99px; background:#1c2140; color:var(--dim); margin:6px 0 0; }
-  #side-panel .x { position:absolute; top:8px; right:10px; background:none; border:0; color:var(--dim); font-size:20px; cursor:pointer; }
-  #side-panel .x:hover { color:var(--text); }
-  #side-panel .item { border:1px solid var(--line); border-radius:8px; padding:6px 8px; margin-bottom:6px; background:#0d1020; }
-  #side-panel .chip { display:block; margin:5px 0; padding:2px 0 2px 6px; border-left:3px solid; border-radius:4px; }
-  #side-panel .chip.hl { background:#26305e; }
-  .k { color:var(--uses); font-size:11px; margin-left:6px; }
-  a.nav { color:#9fb4ff; text-decoration:none; word-break:break-all; }
-  a.nav:hover { text-decoration:underline; }
-  #planet-tip { position:fixed; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; z-index:4; max-width:420px; }
+  /* The code view: about 45% of the window; the 3D area shrinks beside it (fitToWindow in main.ts). */
+  #code-view { position:fixed; top:12px; right:12px; bottom:12px; width:45vw; max-width:calc(100vw - 24px); background:#0b0e1cf5; border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; z-index:3; }
+  /* Narrow windows: the code view is a bottom sheet, and the 3D area sits above it. */
+  @media (max-width: 800px) { #code-view { top:auto; left:12px; width:auto; max-width:none; height:45vh; } }
+  #code-view .code-header { display:flex; align-items:center; gap:8px; padding:7px 8px 7px 12px; border-bottom:1px solid var(--line); flex:none; }
+  #code-view .code-title { flex:1; min-width:0; font:12px ui-monospace, monospace; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #code-view .x { background:none; border:0; color:var(--dim); font-size:20px; line-height:1; padding:0 4px; cursor:pointer; }
+  #code-view .x:hover { color:var(--text); }
+  #code-view .code-body { position:relative; flex:1; min-height:0; overflow:auto; font:12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:#d6deeb; tab-size:2; }
+  #code-view .code-message { padding:12px; color:var(--dim); font:13px system-ui, sans-serif; }
+  #code-view .code { display:inline-block; min-width:100%; padding:6px 0; }
+  #code-view .code-line { display:flex; white-space:pre; }
+  #code-view .line-number { flex:none; width:4.5em; padding-right:1.2em; text-align:right; color:#4b5378; user-select:none; position:sticky; left:0; background:#0b0e1c; }
+  #code-view .line-text { padding-right:16px; }
+  #code-view .code-line.is-highlighted { background:color-mix(in srgb, var(--uses) 14%, transparent); box-shadow:inset 3px 0 var(--uses); }
+  #code-view .code-line.is-highlighted .line-number { background:color-mix(in srgb, var(--uses) 14%, #0b0e1c); color:var(--uses); }
+  #code-view .code-line.is-highlighted[data-tone="used-by"] { background:color-mix(in srgb, var(--used-by) 14%, transparent); box-shadow:inset 3px 0 var(--used-by); }
+  #code-view .code-line.is-highlighted[data-tone="used-by"] .line-number { background:color-mix(in srgb, var(--used-by) 14%, #0b0e1c); color:var(--used-by); }
+  /* Token colours: a dark default until the colour theme (#17). */
+  #code-view .token.comment, #code-view .token.prolog, #code-view .token.doctype { color:#637199; font-style:italic; }
+  #code-view .token.keyword, #code-view .token.module, #code-view .token.control-flow { color:#c792ea; }
+  #code-view .token.string, #code-view .token.template-string, #code-view .token.attr-value, #code-view .token.char, #code-view .token.regex { color:#c3e88d; }
+  #code-view .token.number, #code-view .token.boolean, #code-view .token.constant { color:#f78c6c; }
+  #code-view .token.function, #code-view .token.method { color:#82aaff; }
+  #code-view .token.class-name, #code-view .token.builtin, #code-view .token.attr-name { color:#ffcb6b; }
+  #code-view .token.tag { color:#f07178; }
+  #code-view .token.operator, #code-view .token.punctuation, #code-view .token.arrow { color:#89ddff; }
+  #code-view .token.property, #code-view .token.parameter, #code-view .token.literal-property { color:#d6deeb; }
+  #code-view .token.interpolation-punctuation { color:#ff9cac; }
+  /* The colour legend (legend.ts): bottom-left, beside the code view in wide windows, above the bottom sheet in narrow ones. */
+  #legend { position:fixed; left:12px; bottom:12px; max-width:260px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:5px 10px; z-index:2; font-size:11.5px; line-height:1.35; }
+  @media (max-width: 800px) { #code-view:not([hidden]) ~ #legend { bottom:calc(45vh + 24px); } }
+  #legend .legend-toggle { display:flex; align-items:center; gap:6px; background:none; border:0; padding:2px 0; color:var(--dim); font:inherit; font-weight:600; cursor:pointer; }
+  #legend .legend-toggle:hover { color:var(--text); }
+  #legend .legend-toggle::before { content:"\25BE"; display:inline-block; width:0.8em; }
+  #legend .legend-toggle[aria-expanded="false"]::before { content:"\25B8"; }
+  #legend .legend-entries { list-style:none; margin:4px 0 3px; padding:0; display:grid; gap:4px; }
+  #legend .legend-entry { display:flex; align-items:flex-start; gap:8px; }
+  #legend .legend-swatch { flex:none; display:flex; gap:2px; width:46px; padding-top:3px; }
+  #legend .is-dots .legend-colour { width:9px; height:9px; border-radius:50%; }
+  #legend .is-lines { gap:4px; }
+  #legend .is-lines .legend-colour { width:3px; height:10px; }
+  #planet-tip { position:fixed; font:12px ui-monospace, monospace; pointer-events:none; background:#0d1020f5; border:1px solid var(--line); border-radius:8px; padding:6px 9px; z-index:4; max-width:420px; }
   .float-tooltip-kap { font:12px ui-monospace, monospace !important; background:#0d1020f0 !important; border:1px solid var(--line); border-radius:6px; padding:6px 8px !important; }
 </style>
 </head>
@@ -45,7 +73,8 @@
   <label class="sub toggle"><input type="checkbox" id="show-neighbour-galaxies" checked> Show neighbour galaxies</label>
   <div class="sub">Drag to rotate · scroll to zoom · right-drag to pan · click a star · Esc closes</div>
 </div>
-<aside id="side-panel" hidden></aside>
+<aside id="code-view" hidden></aside>
+<aside id="legend" aria-label="Colour legend"></aside>
 <div id="planet-tip" hidden></div>
 <script type="module" src="main.js"></script>
 </body>
