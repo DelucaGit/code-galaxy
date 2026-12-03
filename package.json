@@ -1,0 +1,39 @@
+{
+  "name": "code-galaxy",
+  "version": "0.1.0",
+  "description": "See how a codebase fits together: every file is a star, every import a connection.",
+  "type": "module",
+  "bin": {
+    "code-galaxy": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/build-view.mjs",
+    "test": "vitest run",
+    "test:fast": "vitest run --exclude test/view.smoke.test.ts",
+    "check": "npm run typecheck && npm run build && npm test",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/view/tsconfig.json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "ignore": "7.0.14",
+    "ts-morph": "^28.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/prismjs": "^1.26.6",
+    "@types/three": "^0.187.0",
+    "3d-force-graph": "^1.80.3",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
+    "prismjs": "^1.30.0",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

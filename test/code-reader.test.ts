@@ -1,0 +1,824 @@
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { readGalaxy } from "../src/code-reader/index.js";
+import type { Galaxy } from "../src/galaxy.js";
+import { createFixtureProject } from "./fixture.js";
+
+let cleanup: (() => void) | undefined;
+afterEach(() => cleanup?.());
+
+function project(files: Record<string, string>): string {
+  const fixture = createFixtureProject(files);
+  cleanup = fixture.cleanup;
+  return fixture.root;
+}
+
+/** Reads the folder and expects galaxy data back (not a notice). */
+async function readGalaxyData(root: string): Promise<Galaxy> {
+  const result = await readGalaxy(root);
+  if (result.kind !== "galaxy") throw new Error(`Expected galaxy data, got ${JSON.stringify(result)}`);
+  return result.galaxy;
+}
+
+describe("code reader", () => {
+  it("makes one star per code file, coloured by its folder", async () => {
+    const root = project({
+      "src/main.ts": "export const start = 1;\n",
+      "src/components/Button.tsx": "export function Button() { return null; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const stars = galaxy.stars.map((s) => ({ id: s.id, folder: s.folder })).sort((a, b) => a.id.localeCompare(b.id));
+    expect(stars).toEqual([
+      { id: "src/components/Button.tsx", folder: "src/components" },
+      { id: "src/main.ts", folder: "src" },
+    ]);
+  });
+});
+
+describe("code reader connections", () => {
+  it("makes one connection per relative import, from the importing star to the imported star", async () => {
+    const root = project({
+      "src/main.ts": 'import { Button } from "./components/Button";\nimport { add } from "./lib/math.js";\nconsole.log(Button, add);\n',
+      "src/components/Button.tsx": 'import { add } from "../lib/math";\nexport function Button() { return add(1, 2); }\n',
+      "src/lib/math.ts": "export function add(a: number, b: number) { return a + b; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort();
+    expect(connections).toEqual([
+      "src/components/Button.tsx -> src/lib/math.ts",
+      "src/main.ts -> src/components/Button.tsx",
+      "src/main.ts -> src/lib/math.ts",
+    ]);
+  });
+
+  it("makes connections and neighbour galaxies of string-literal require() and import() calls", async () => {
+    const root = project({
+      "src/main.cjs": [
+        'const { add, PI } = require("./math.cjs");',
+        'const express = require("express");',
+        'const name = "./ignored.cjs";',
+        "const other = require(name);",
+        'async function later() { const { greet } = await import("./greet.mjs"); return greet; }',
+        'import("./lazy.mjs").then(() => {});',
+        "module.exports = { add, PI, express, other, later };",
+        "",
+      ].join("\n"),
+      "src/math.cjs": "function add(a, b) { return a + b; }\nmodule.exports = { add, PI: 3 };\n",
+      "src/greet.mjs": "export function greet() { return 'hi'; }\n",
+      "src/lazy.mjs": "export const lazy = 1;\n",
+      "src/ignored.cjs": "module.exports = {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.dataFlow.map((n) => n.split(": ")[0]).join(", ")}`).sort();
+    expect(connections).toEqual([
+      "src/main.cjs -> pkg:express: express",
+      "src/main.cjs -> src/greet.mjs: greet",
+      "src/main.cjs -> src/lazy.mjs: ",
+      "src/main.cjs -> src/math.cjs: add, PI",
+    ]);
+    expect(galaxy.stars.some((s) => s.id === "pkg:express" && s.kind === "neighbour-galaxy")).toBe(true);
+  });
+
+  it("makes stars and connections of .mts and .cts files, but not of .d.mts and .d.cts declaration files", async () => {
+    const root = project({
+      "src/main.mts": 'import { add } from "./math.cjs";\nimport { greet } from "./greet.mjs";\nimport type { Shape } from "./shape.d.mts";\nexport const shape: Shape = { add, greet };\n',
+      "src/math.cts": "export function add(a: number, b: number) { return a + b; }\n",
+      "src/greet.mts": "export function greet() { return 'hi'; }\n",
+      "src/shape.d.mts": "export type Shape = { add: unknown; greet: unknown };\n",
+      "src/legacy.d.cts": "export type Legacy = string;\n",
+      "src/main.test.mts": 'import { add } from "./math.cjs";\nconsole.log(add(1, 2));\n',
+      "src/main.spec.cts": 'import { add } from "./math.cjs";\nconsole.log(add(1, 2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((s) => s.id).sort()).toEqual([
+      "src/greet.mts",
+      "src/main.mts",
+      "src/main.spec.cts",
+      "src/main.test.mts",
+      "src/math.cts",
+    ]);
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort()).toEqual([
+      "src/main.mts -> src/greet.mts",
+      "src/main.mts -> src/math.cts",
+      "src/main.spec.cts -> src/math.cts",
+      "src/main.test.mts -> src/math.cts",
+    ]);
+    const kindOf = (id: string) => galaxy.stars.find((s) => s.id === id)?.kind;
+    expect(kindOf("src/main.test.mts")).toBe("test-star");
+    expect(kindOf("src/main.spec.cts")).toBe("test-star");
+  });
+});
+
+describe("code reader with a tsconfig.json", () => {
+  it("turns an @/ path alias into a connection to the right star", async () => {
+    const root = project({
+      "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } } }),
+      "src/app.ts": 'import { add } from "@/lib/math";\nconsole.log(add(1, 2));\n',
+      "src/lib/math.ts": "export function add(a: number, b: number) { return a + b; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/app.ts -> src/lib/math.ts"]);
+  });
+
+  it("makes stars of .js and .jsx files even when the tsconfig.json does not allow JS", async () => {
+    const root = project({
+      "tsconfig.json": JSON.stringify({ compilerOptions: { allowJs: false }, include: ["src/**/*.ts"] }),
+      "src/app.ts": 'import { legacy } from "./legacy.js";\nconsole.log(legacy);\n',
+      "src/legacy.js": "export const legacy = 1;\n",
+      "src/Widget.jsx": "export function Widget() { return null; }\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((s) => s.id).sort()).toEqual(["src/Widget.jsx", "src/app.ts", "src/legacy.js"]);
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/app.ts -> src/legacy.js"]);
+  });
+});
+
+describe("code reader finding the codebase", () => {
+  it("gives a choose-a-subfolder notice when only subfolders have a tsconfig.json", async () => {
+    const root = project({
+      "UI/tsconfig.json": "{}",
+      "UI/src/app.ts": "export const app = 1;\n",
+      "server/tsconfig.json": "{}",
+      "server/index.ts": "export const server = 1;\n",
+      "node_modules/some-package/tsconfig.json": "{}",
+      "scripts/build.js": "console.log('build');\n",
+    });
+
+    const result = await readGalaxy(root);
+
+    expect(result).toEqual({ kind: "choose-subfolder", subfolders: ["server", "UI"], rootHasCode: true });
+  });
+
+  it("says in the notice when the folder has no code of its own outside the subfolders", async () => {
+    const root = project({
+      "UI/tsconfig.json": "{}",
+      "UI/src/app.ts": "export const app = 1;\n",
+      "node_modules/some-package/index.js": "module.exports = 1;\n",
+      "README.md": "# not code\n",
+    });
+
+    const result = await readGalaxy(root);
+
+    expect(result).toEqual({ kind: "choose-subfolder", subfolders: ["UI"], rootHasCode: false });
+  });
+
+  it("reads the folder itself as the codebase when the subfolder notice is skipped", async () => {
+    const root = project({
+      "UI/tsconfig.json": "{}",
+      "UI/src/app.ts": "export const app = 1;\n",
+      "scripts/build.js": "console.log('build');\n",
+    });
+
+    const result = await readGalaxy(root, { skipSubfolderNotice: true });
+
+    if (result.kind !== "galaxy") throw new Error(`Expected galaxy data, got ${JSON.stringify(result)}`);
+    expect(result.galaxy.stars.map((s) => s.id).sort()).toEqual(["UI/src/app.ts", "scripts/build.js"]);
+  });
+
+  it("reads every TS/JS file with default settings when there is no tsconfig.json anywhere", async () => {
+    const root = project({
+      "a.ts": "export const a = 1;\n",
+      "b.tsx": "export const b = 1;\n",
+      "lib/c.js": "export const c = 1;\n",
+      "lib/d.jsx": "export const d = 1;\n",
+      "lib/e.mjs": "export const e = 1;\n",
+      "lib/f.cjs": "module.exports = 1;\n",
+      "README.md": "# not code\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((s) => s.id).sort()).toEqual(["a.ts", "b.tsx", "lib/c.js", "lib/d.jsx", "lib/e.mjs", "lib/f.cjs"]);
+  });
+
+  it("gives an understandable message when the folder has no TS/JS files", async () => {
+    const root = project({ "README.md": "# not code\n", "data/info.json": "{}" });
+
+    const result = await readGalaxy(root);
+
+    expect(result).toEqual({
+      kind: "no-code",
+      message: expect.stringContaining("No TypeScript or JavaScript files"),
+    });
+  });
+});
+
+describe("code reader hidden files", () => {
+  const starIds = (galaxy: Galaxy) => galaxy.stars.map((s) => s.id).sort();
+
+  it("never makes stars of files in generated folders or node_modules", async () => {
+    const root = project({
+      "src/main.ts": "export const start = 1;\n",
+      ".next/server/page.js": "module.exports = {};\n",
+      "dist/main.js": "export const start = 1;\n",
+      "out/index.js": "export {};\n",
+      "node_modules/left-pad/index.js": "module.exports = () => {};\n",
+      "packages/app/dist/bundle.js": "export {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("never makes stars of files matched by .gitignore", async () => {
+    const root = project({
+      ".gitignore": "# build output\ngenerated/\n*.local.ts\n!keep.local.ts\n",
+      "src/main.ts": "export const start = 1;\n",
+      "src/secrets.local.ts": "export const key = 1;\n",
+      "src/keep.local.ts": "export const keep = 1;\n",
+      "generated/api.ts": "export const api = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/keep.local.ts", "src/main.ts"]);
+  });
+
+  it("never makes stars of files matched by .galaxignore, using gitignore syntax", async () => {
+    const root = project({
+      ".galaxignore": "**/*.test.*\nscripts/\n",
+      "src/main.ts": "export const start = 1;\n",
+      "src/main.test.ts": 'import { start } from "./main";\nconsole.log(start);\n',
+      "src/deep/util.test.tsx": "export {};\n",
+      "scripts/release.mjs": "export {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("honours .gitignore files in subfolders, relative to their own folder", async () => {
+    const root = project({
+      ".gitignore": "*.local.ts\n",
+      "src/main.ts": "export const start = 1;\n",
+      "src/.gitignore": "generated/\n/only-here.ts\n!keep.local.ts\n",
+      "src/generated/api.ts": "export const api = 1;\n",
+      "src/only-here.ts": "export const a = 1;\n",
+      "src/deep/only-here.ts": "export const b = 1;\n",
+      "src/keep.local.ts": "export const keep = 1;\n",
+      "src/secrets.local.ts": "export const key = 1;\n",
+      "generated/root.ts": "export const root = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(starIds(galaxy)).toEqual(["generated/root.ts", "src/deep/only-here.ts", "src/keep.local.ts", "src/main.ts"]);
+  });
+
+  it("honours .gitignore files between the git repo root and a codebase in a subfolder", async () => {
+    const repo = project({
+      ".git/HEAD": "ref: refs/heads/main\n",
+      ".gitignore": "*.local.ts\n",
+      "packages/.gitignore": "/app/legacy/\n",
+      "packages/app/src/main.ts": "export const start = 1;\n",
+      "packages/app/src/secrets.local.ts": "export const key = 1;\n",
+      "packages/app/legacy/old.ts": "export const old = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(join(repo, "packages", "app"));
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("reads no .gitignore above the codebase folder when there is no git repo", async () => {
+    const outer = project({
+      ".gitignore": "*.ts\n",
+      "app/src/main.ts": "export const start = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(join(outer, "app"));
+
+    expect(starIds(galaxy)).toEqual(["src/main.ts"]);
+  });
+
+  it("makes no connection for imports into a hidden file", async () => {
+    const root = project({
+      ".gitignore": "src/generated/\n",
+      ".galaxignore": "src/legacy.ts\n",
+      "src/main.ts": 'import { api } from "./generated/api";\nimport { old } from "./legacy";\nimport { add } from "./math";\nconsole.log(api, old, add);\n',
+      "src/generated/api.ts": "export const api = 1;\n",
+      "src/legacy.ts": "export const old = 1;\n",
+      "src/math.ts": "export const add = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/main.ts -> src/math.ts"]);
+  });
+});
+
+/** Star kinds by id, for the stars that are not ordinary stars. */
+function specialKinds(galaxy: Galaxy): Record<string, string> {
+  return Object.fromEntries(galaxy.stars.filter((s) => s.kind !== "star").map((s) => [s.id, s.kind]));
+}
+
+describe("code reader entry points", () => {
+  it("makes Next.js convention files under app/ and middleware entry points, but not layout.ts outside app/", async () => {
+    const root = project({
+      "app/page.tsx": "export default function Page() { return null; }\n",
+      "app/layout.tsx": "export default function Layout() { return null; }\n",
+      "app/api/users/route.ts": "export function GET() {}\n",
+      "app/(shop)/cart/loading.tsx": "export default function Loading() { return null; }\n",
+      "app/error.tsx": "export default function Error() { return null; }\n",
+      "app/not-found.tsx": "export default function NotFound() { return null; }\n",
+      "src/app/dashboard/page.tsx": "export default function Dashboard() { return null; }\n",
+      "middleware.ts": "export function middleware() {}\n",
+      "src/theme/layout.ts": "export const layout = 1;\n",
+      "app/helpers.ts": "export const helper = 1;\n",
+      "next.config.ts": "export default {};\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({
+      "app/page.tsx": "entry-point",
+      "app/layout.tsx": "entry-point",
+      "app/api/users/route.ts": "entry-point",
+      "app/(shop)/cart/loading.tsx": "entry-point",
+      "app/error.tsx": "entry-point",
+      "app/not-found.tsx": "entry-point",
+      "src/app/dashboard/page.tsx": "entry-point",
+      "middleware.ts": "entry-point",
+    });
+  });
+
+  it("makes the main and bin files in package.json entry points", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "./lib/index.js", bin: { tool: "bin/cli.mjs", other: "./bin/other.js" } }),
+      "lib/index.js": "export const run = 1;\n",
+      "bin/cli.mjs": "console.log(1);\n",
+      "bin/other.js": "console.log(2);\n",
+      "lib/util.js": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({
+      "lib/index.js": "entry-point",
+      "bin/cli.mjs": "entry-point",
+      "bin/other.js": "entry-point",
+    });
+  });
+
+  it("maps main and bin in the build output back to their source stars, using the tsconfig's outDir and rootDir", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "./build/index.js", bin: { tool: "build/cli/run.mjs" } }),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { outDir: "build", rootDir: "source" } }),
+      "source/index.ts": "export const run = 1;\n",
+      "source/cli/run.ts": "console.log(1);\n",
+      "source/util.ts": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({ "source/index.ts": "entry-point", "source/cli/run.ts": "entry-point" });
+  });
+
+  it("maps main and bin in build output to src/ when there is no outDir, and marks nothing when no source star matches", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", main: "dist/index.js", bin: { tool: "lib/cli.js", gone: "dist/missing.js" } }),
+      "src/index.tsx": "export const run = 1;\n",
+      "src/cli.jsx": "console.log(1);\n",
+      "src/util.ts": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({ "src/index.tsx": "entry-point", "src/cli.jsx": "entry-point" });
+  });
+
+  it("accepts bin as a single path", async () => {
+    const root = project({
+      "package.json": JSON.stringify({ name: "tool", bin: "cli.js" }),
+      "cli.js": "console.log(1);\n",
+      "util.js": "export const util = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({ "cli.js": "entry-point" });
+  });
+});
+
+describe("code reader test stars", () => {
+  it("makes .test.*, .spec.* and __tests__/ files test stars, also next to Next.js files", async () => {
+    const root = project({
+      "src/math.ts": "export const add = 1;\n",
+      "src/math.test.ts": "export {};\n",
+      "src/Button.spec.tsx": "export {};\n",
+      "src/__tests__/helpers.js": "export {};\n",
+      "app/page.test.tsx": "export {};\n",
+      "src/contest.ts": "export const contest = 1;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(specialKinds(galaxy)).toEqual({
+      "src/math.test.ts": "test-star",
+      "src/Button.spec.tsx": "test-star",
+      "src/__tests__/helpers.js": "test-star",
+      "app/page.test.tsx": "test-star",
+    });
+  });
+});
+
+describe("code reader data flow", () => {
+  /** The data flow on the connection between two stars. */
+  function namesOn(galaxy: Galaxy, from: string, to: string): string[] | undefined {
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.dataFlow;
+  }
+
+  it("labels a connection with each imported name and its type, functions as signatures", async () => {
+    const root = project({
+      "src/auth.ts": [
+        "export type AuthSession = { token: string };",
+        "export async function login(email: string, password: string): Promise<AuthSession> { return { token: email + password }; }",
+        "export const logout = (reason?: string): void => {};",
+        "export const retries = 3;",
+        "",
+      ].join("\n"),
+      "src/main.ts": 'import { login, logout, retries } from "./auth";\nconsole.log(login, logout, retries);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(namesOn(galaxy, "src/main.ts", "src/auth.ts")).toEqual([
+      "login: (email: string, password: string) => Promise<AuthSession>",
+      "logout: (reason?: string) => void",
+      "retries: number",
+    ]);
+  });
+
+  it("labels imported interfaces and type aliases as type", async () => {
+    const root = project({
+      "src/types.ts": "export interface User { name: string }\nexport type Id = string | number;\n",
+      "src/main.ts": 'import type { User } from "./types";\nimport { type Id } from "./types";\nexport const show = (user: User, id: Id) => user.name + id;\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(namesOn(galaxy, "src/main.ts", "src/types.ts")).toEqual(["User: type", "Id: type"]);
+  });
+
+  it("puts default imports on the label too", async () => {
+    const root = project({
+      "src/Button.tsx": "export default function Button(label: string): string { return label; }\nexport const size = 'large';\n",
+      "src/main.ts": 'import Button, { size } from "./Button";\nconsole.log(Button, size);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(namesOn(galaxy, "src/main.ts", "src/Button.tsx")).toEqual(["Button: (label: string) => string", "size: string"]);
+  });
+
+  it("connects an import through a barrel file to the barrel file, not the file behind it", async () => {
+    const root = project({
+      "src/lib/math.ts": "export function add(a: number, b: number): number { return a + b; }\n",
+      "src/lib/index.ts": 'export { add } from "./math";\n',
+      "src/main.ts": 'import { add } from "./lib";\nconsole.log(add(1, 2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}: ${c.dataFlow.join(", ")}`).sort();
+    expect(connections).toEqual([
+      "src/lib/index.ts -> src/lib/math.ts: add: (a: number, b: number) => number",
+      "src/main.ts -> src/lib/index.ts: add: (a: number, b: number) => number",
+    ]);
+  });
+
+  it("shortens types longer than about 80 characters", async () => {
+    const fields = Array.from({ length: 20 }, (_, i) => `field${i}: string`).join("; ");
+    const root = project({
+      "src/config.ts": `export const config: { ${fields} } = {} as never;\n`,
+      "src/main.ts": 'import { config } from "./config";\nconsole.log(config);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const [name] = namesOn(galaxy, "src/main.ts", "src/config.ts") ?? [];
+    expect(name).toMatch(/^config: \{ field0: string; field1: string;.*…$/);
+    expect(name!.length).toBeLessThanOrEqual("config: ".length + 80);
+  });
+});
+
+describe("code reader neighbour galaxies", () => {
+  /** Each neighbour galaxy with what the codebase uses from it: the names on the connections' data flow. */
+  const neighbourGalaxies = (galaxy: Galaxy) =>
+    galaxy.stars
+      .filter((star) => star.kind === "neighbour-galaxy")
+      .map((star) => ({
+        id: star.id,
+        uses: [
+          ...new Set(
+            galaxy.connections.filter((c) => c.to === star.id).flatMap((c) => c.dataFlow.map((n) => n.split(": ")[0]!)),
+          ),
+        ].sort(),
+      }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+
+  it("makes one neighbour galaxy per imported package, with the used names on its connections' data flow", async () => {
+    const root = project({
+      "src/App.tsx": 'import React, { useState } from "react";\nimport { createClient } from "@supabase/supabase-js";\nexport const x = [React, useState, createClient];\n',
+      "src/Counter.tsx": 'import { useEffect, useState } from "react";\nimport { thing } from "@supabase/supabase-js/dist/module";\nexport const y = [useEffect, useState, thing];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(neighbourGalaxies(galaxy)).toEqual([
+      { id: "pkg:@supabase/supabase-js", uses: ["createClient", "thing"] },
+      { id: "pkg:react", uses: ["React", "useEffect", "useState"] },
+    ]);
+    const connections = galaxy.connections.map((c) => `${c.from} -> ${c.to}`).sort();
+    expect(connections).toEqual([
+      "src/App.tsx -> pkg:@supabase/supabase-js",
+      "src/App.tsx -> pkg:react",
+      "src/Counter.tsx -> pkg:@supabase/supabase-js",
+      "src/Counter.tsx -> pkg:react",
+    ]);
+  });
+
+  it("never makes Node's built-in modules neighbour galaxies", async () => {
+    const root = project({
+      "src/main.ts":
+        'import { readFileSync } from "node:fs";\nimport { join } from "path";\nimport { readFile } from "fs/promises";\nimport { EventEmitter } from "events";\nimport chalk from "chalk";\nexport const x = [readFileSync, join, readFile, EventEmitter, chalk];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:chalk", uses: ["chalk"] }]);
+    expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:chalk"]);
+  });
+
+  it("hides packages matched by .galaxignore", async () => {
+    const root = project({
+      ".galaxignore": "@types/*\npkg:lodash\n",
+      "src/main.ts":
+        'import type { Foo } from "@types/foo";\nimport { map } from "lodash";\nimport { z } from "zod";\nexport const x: Foo | undefined = undefined;\nexport const y = [map, z];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(neighbourGalaxies(galaxy)).toEqual([{ id: "pkg:zod", uses: ["z"] }]);
+    expect(galaxy.connections.map((c) => c.to)).toEqual(["pkg:zod"]);
+  });
+
+  it("keeps package lines of .galaxignore away from files, and file lines away from packages", async () => {
+    const root = project({
+      ".galaxignore": "pkg:zod\n@types/*\nlodash\n",
+      "src/main.ts":
+        'import { z } from "zod";\nimport { map } from "lodash";\nimport { a } from "./zod";\nimport { b } from "./@types/x";\nexport const x = [z, map, a, b];\n',
+      "src/zod.ts": "export const a = 1;\n",
+      "src/@types/x.ts": "export const b = 2;\n",
+      "src/lodash/index.ts": "export const c = 3;\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    // `pkg:zod` and `@types/*` hide packages only; `lodash` is a file line, so it hides the src/lodash/ folder, not the package.
+    expect(galaxy.stars.filter((s) => s.kind !== "neighbour-galaxy").map((s) => s.id).sort()).toEqual([
+      "src/@types/x.ts",
+      "src/main.ts",
+      "src/zod.ts",
+    ]);
+    expect(neighbourGalaxies(galaxy).map((g) => g.id)).toEqual(["pkg:lodash"]);
+  });
+});
+
+describe("code reader import lines", () => {
+  /** The import lines on the connection between two stars. */
+  function importLinesOn(galaxy: Galaxy, from: string, to: string) {
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.importLines;
+  }
+
+  it("gives a single-line import one range in the importing file", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\n",
+      "src/main.ts": 'console.log("start");\nimport { one } from "./math";\nconsole.log(one);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/main.ts", "src/math.ts")).toEqual([{ start: 2, end: 2 }]);
+  });
+
+  it("gives a multi-line import one range over all its lines", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\nexport const two = 2;\n",
+      "src/main.ts": 'import {\n  one,\n  two,\n} from "./math";\nconsole.log(one, two);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/main.ts", "src/math.ts")).toEqual([{ start: 1, end: 4 }]);
+  });
+
+  it("gives export … from declarations, require() and import() calls their own lines", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\n",
+      "src/barrel.ts": '// re-exports\nexport { one } from "./math";\n',
+      "src/old.cjs": "\n\nconst { one } = require(\"./math\");\nmodule.exports = { one };\n",
+      "src/lazy.ts": 'export async function later() {\n  return import(\n    "./math"\n  );\n}\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/barrel.ts", "src/math.ts")).toEqual([{ start: 2, end: 2 }]);
+    expect(importLinesOn(galaxy, "src/old.cjs", "src/math.ts")).toEqual([{ start: 3, end: 3 }]);
+    expect(importLinesOn(galaxy, "src/lazy.ts", "src/math.ts")).toEqual([{ start: 2, end: 4 }]);
+  });
+
+  it("gives a file that imports the same file twice two ranges, side-effect imports included", async () => {
+    const root = project({
+      "src/math.ts": "export const one = 1;\n",
+      "src/main.ts": 'import "./math";\nconsole.log("between");\nimport { one } from "./math";\nconsole.log(one);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(importLinesOn(galaxy, "src/main.ts", "src/math.ts")).toEqual([
+      { start: 1, end: 1 },
+      { start: 3, end: 3 },
+    ]);
+  });
+
+  it("gives a connection to a neighbour galaxy import lines but no used export lines", async () => {
+    const root = project({
+      "src/main.ts": 'console.log("start");\nimport { useState } from "react";\nconsole.log(useState);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const connection = galaxy.connections.find((c) => c.from === "src/main.ts" && c.to === "pkg:react");
+    expect(connection?.importLines).toEqual([{ start: 2, end: 2 }]);
+    expect(connection?.usedExportLines).toEqual([]);
+  });
+});
+
+describe("code reader used export lines", () => {
+  /** The used export lines on the connection between two stars. */
+  function usedExportLinesOn(galaxy: Galaxy, from: string, to: string) {
+    return galaxy.connections.find((c) => c.from === from && c.to === to)?.usedExportLines;
+  }
+
+  /** A file with one export of each kind, and the lines each one covers. */
+  const things = [
+    "export function add(a: number, b: number): number {", // 1
+    "  return a + b;",
+    "}",
+    "export class Counter {", // 4
+    "  count = 0;",
+    "}",
+    "export interface User {", // 7
+    "  name: string;",
+    "}",
+    "export type Id = string;", // 10
+    "export const limits = {", // 11
+    "  max: 10,",
+    "};",
+    "export default function main() {}", // 14
+    "",
+  ].join("\n");
+  const lines = {
+    add: { start: 1, end: 3 },
+    Counter: { start: 4, end: 6 },
+    User: { start: 7, end: 9 },
+    Id: { start: 10, end: 10 },
+    limits: { start: 11, end: 13 },
+    main: { start: 14, end: 14 },
+  };
+
+  it("points named imports at the whole exported function, class, interface, type alias and const statement", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import { add, Counter, type User, type Id, limits as caps } from "./things";\nexport const all = (u: User, i: Id) => [add, Counter, caps, u, i];\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual([lines.add, lines.Counter, lines.User, lines.Id, lines.limits]);
+  });
+
+  it("points a default import at the default export", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import start from "./things";\nstart();\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual([lines.main]);
+  });
+
+  it("points a namespace import and a whole-module require() at all exports", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import * as everything from "./things";\nconsole.log(everything);\n',
+      "src/old.cjs": 'const everything = require("./things");\nmodule.exports = everything;\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const all = [lines.add, lines.Counter, lines.User, lines.Id, lines.limits, lines.main];
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual(all);
+    expect(usedExportLinesOn(galaxy, "src/old.cjs", "src/things.ts")).toEqual(all);
+  });
+
+  it("points an import through a barrel file at the barrel's re-export lines", async () => {
+    const root = project({
+      "src/lib/math.ts": "export function add(a: number, b: number): number { return a + b; }\nexport const PI = 3;\n",
+      "src/lib/index.ts": '// the lib\nexport { add } from "./math";\nexport { PI } from "./math";\n',
+      "src/main.ts": 'import { add } from "./lib";\nconsole.log(add(1, 2));\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/lib/index.ts")).toEqual([{ start: 2, end: 2 }]);
+  });
+
+  it("uses no exports for a side-effect import", async () => {
+    const root = project({
+      "src/things.ts": things,
+      "src/main.ts": 'import "./things";\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(usedExportLinesOn(galaxy, "src/main.ts", "src/things.ts")).toEqual([]);
+  });
+});
+
+describe("code reader stars", () => {
+  it("gives stars and neighbour galaxies no planets: planets are connected files, worked out by the view", async () => {
+    const root = project({
+      "src/things.tsx": 'import { useState } from "react";\nexport function Header() { return useState; }\nexport type Id = string;\n',
+      "src/main.ts": 'import { Header } from "./things";\nconsole.log(Header);\n',
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    expect(galaxy.stars.map((star) => star.id).sort()).toEqual(["pkg:react", "src/main.ts", "src/things.tsx"]);
+    for (const star of galaxy.stars) expect(star).not.toHaveProperty("planets");
+  });
+});
+
+describe("code reader also uses", () => {
+  it("lists imported CSS, images, fonts and JSON under also uses, never as stars or connections", async () => {
+    const root = project({
+      "src/App.tsx": [
+        'import "./globals.css";',
+        'import logo from "./assets/logo.svg";',
+        'import font from "./fonts/inter.woff2";',
+        'import config from "../config.json";',
+        'import { helper } from "./helper";',
+        "export const x = [logo, font, config, helper];",
+        "",
+      ].join("\n"),
+      "src/helper.ts": "export const helper = 1;\n",
+      "src/globals.css": "body {}\n",
+      "src/assets/logo.svg": "<svg/>\n",
+      "config.json": "{}\n",
+    });
+
+    const galaxy = await readGalaxyData(root);
+
+    const app = galaxy.stars.find((star) => star.id === "src/App.tsx")!;
+    expect(app.alsoUses).toEqual(["src/globals.css", "src/assets/logo.svg", "src/fonts/inter.woff2", "config.json"]);
+    expect(galaxy.stars.map((star) => star.id).sort()).toEqual(["src/App.tsx", "src/helper.ts"]);
+    expect(galaxy.connections.map((c) => `${c.from} -> ${c.to}`)).toEqual(["src/App.tsx -> src/helper.ts"]);
+  });
+});
+
+describe("code reader progress", () => {
+  it("reports how many of the files it has read, ending at all of them", async () => {
+    const root = project({
+      "src/a.ts": "import { b } from './b';\nexport const a = b;\n",
+      "src/b.ts": "export const b = 1;\n",
+      "src/c.ts": "export const c = 2;\n",
+    });
+
+    const progress: Array<[number, number]> = [];
+    await readGalaxy(root, { onProgress: (read, total) => progress.push([read, total]) });
+
+    expect(progress).toEqual([
+      [0, 3],
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+});
