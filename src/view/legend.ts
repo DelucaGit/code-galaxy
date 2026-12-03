@@ -1,36 +1,34 @@
-import { DIRECTION_COLOURS, FOLDER_PALETTE } from "./colours.js";
+import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "./colours.js";
 import { STAR_KIND_STYLE } from "./star-kind-style.js";
 
 type LegendEntry = {
   text: string;
-  /** The swatch's colours, the same values the view draws with. */
   colours: string[];
-  /** How the swatch looks: separate dots, one dot split in two halves (an import cycle's planet), or lines. */
-  shape: "dots" | "split" | "lines";
+  shape: "dots" | "lines";
   opacity?: number;
 };
 
 const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
-const neighbourGalaxy = STAR_KIND_STYLE["neighbour-galaxy"];
 
-/** Every colour the view uses with meaning. When one changes, update docs/COLOURS.md too. */
 const LEGEND_ENTRIES: LegendEntry[] = [
+  { text: "Star: a file, shining white", colours: [STARLIGHT_COLOUR], shape: "dots" },
   {
-    text: "Folder colour: stars in the same folder share a colour; it only groups files",
-    colours: [...FOLDER_PALETTE],
+    text: "Sun: the main entry point, a large glowing sun with a corona",
+    colours: [SUN_COLOURS.surface, SUN_COLOURS.corona],
     shape: "dots",
   },
-  { text: "Entry point: larger, warm yellow", colours: [STAR_KIND_STYLE["entry-point"].colour!], shape: "dots" },
-  { text: "Test star: smaller, grey-blue", colours: [STAR_KIND_STYLE["test-star"].colour!], shape: "dots" },
+  { text: "Entry point: a larger white star", colours: [STARLIGHT_COLOUR], shape: "dots" },
+  { text: "Test star: a smaller white star", colours: [STARLIGHT_COLOUR], shape: "dots" },
   {
-    text: "Neighbour galaxy: violet and faint, at the outskirts",
-    colours: [neighbourGalaxy.colour!],
+    text: "Neighbour galaxy: faint white stars at the outskirts",
+    colours: [STARLIGHT_COLOUR],
     shape: "dots",
-    opacity: neighbourGalaxy.opacity,
+    opacity: STAR_KIND_STYLE["neighbour-galaxy"].opacityWhenNothingSelected,
   },
-  { text: "Gold planet: a file the selected star uses", colours: [uses], shape: "dots" },
-  { text: "Blue planet: a file that uses the selected star", colours: [usedBy], shape: "dots" },
-  { text: "Half gold, half blue planet: both (an import cycle)", colours: [uses, usedBy], shape: "split" },
+  { text: "Planet: a white star orbiting the selected star, on a white line", colours: [STARLIGHT_COLOUR], shape: "dots" },
+  { text: "Gold pulses: data flowing in from a file the selected star uses", colours: [uses], shape: "dots" },
+  { text: "Blue pulses: data flowing out to a file that uses the selected star", colours: [usedBy], shape: "dots" },
+  { text: "Gold and blue pulses: both ways (an import cycle)", colours: [uses, usedBy], shape: "dots" },
   { text: "Lit-up code lines: gold for import lines, blue for used exports", colours: [uses, usedBy], shape: "lines" },
 ];
 
@@ -78,4 +76,5 @@ export function createLegend(element: HTMLElement): void {
 export function setColourVariables(root: HTMLElement): void {
   root.style.setProperty("--uses", uses);
   root.style.setProperty("--used-by", usedBy);
+  root.style.setProperty("--bg", SPACE_COLOUR);
 }

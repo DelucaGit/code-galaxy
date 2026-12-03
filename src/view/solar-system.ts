@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { Connection, LineRange } from "../galaxy.js";
+import { STARLIGHT_COLOUR } from "./colours.js";
+import type { PlanetLook } from "./smoke-test-hooks.js";
 
 /** Planets spread over up to this many tilted orbits. */
 const ORBITS = 3;
@@ -62,34 +64,42 @@ export function connectionsBetween<C extends { from: string; to: string }>(a: st
 export type SolarSystem = {
   /** Added to the star's own 3D object, so it follows the star. */
   group: THREE.Group;
+  /** How far from the star its outermost planet and that planet's name tag reach. */
+  reach: number;
   /** Which planet (index) a ray hits, on its sphere first, otherwise on its line from the star; null for none. */
   planetAt(ray: THREE.Raycaster): number | null;
   /** A planet's position in the scene. */
   planetPosition(index: number): THREE.Vector3;
-  /** The middle of a line (by its place in the planet's colours) from the star to a planet, in the scene. */
+  /** The middle of a line (by its place in the planet's lines) from the star to a planet, in the scene. */
   lineMidpoint(index: number, line?: number): THREE.Vector3;
-  /** Moves the planets along their orbits; with the camera, a two-coloured planet's lines and halves face it. */
+  /** The end of a planet's line (by its place in the planet's lines) where its pulses start. */
+  pulsesStartAt(index: number, line: number): PulseStart;
   update(seconds: number, camera?: THREE.Camera): void;
   /** Enlarges one planet (index), or none. */
   highlight(index: number | null): void;
+  look(index: number): PlanetLook;
   dispose(): void;
 };
 
-/** How far the control point of a two-coloured planet's lines sits from the straight line, so they bend apart. */
-const BEND = 2.4;
-const BENT_LINE_POINTS = 16;
+/** The end of a planet's line where its pulses start: where the data comes from. */
+export type PulseStart = "star" | "planet";
 
-/**
- * The planets of a clicked star, orbiting it on 1–3 tilted orbits, each with its name tag
- * and a line from the star, in the planet's colour. A planet with two colours (an import cycle) is half one colour,
- * half the other, with one line in each colour, bent apart so both show.
- */
-export function buildSolarSystem(planets: Array<{ name: string; colours: string[] }>, starRadius: number): SolarSystem {
+export type PlanetLine = { pulseColour: string; pulsesFrom: PulseStart };
+
+const BEND_OF_TWO_LINES = 2.4;
+const BENT_LINE_POINTS = 16;
+const PULSES_PER_LINE = 3;
+const PULSE_SECONDS_END_TO_END = 2.5;
+const PLANET_RADIUS = 1.6;
+const TAG_HEIGHT_OVER_PLANET = 3;
+
+export function buildSolarSystem(planets: Array<{ name: string; lines: PlanetLine[] }>, starRadius: number): SolarSystem {
   const group = new THREE.Group();
   const meshes: THREE.Mesh[] = [];
+  const tags: THREE.Sprite[] = [];
   const lines: Array<THREE.Line<THREE.BufferGeometry>> = [];
   /** Per line: its planet (index) and how it bends (0: straight, 1 or -1: to either side). */
-  const lineInfo: Array<{ planet: number; bend: number; midpoint: THREE.Vector3 }> = [];
+  const lineInfo: Array<{ planet: number; bend: number; midpoint: THREE.Vector3; pulsesFrom: PulseStart; pulses: THREE.Mesh[] }> = [];
   /** Per planet: its lines (indexes into `lines`). */
   const linesOf: number[][] = [];
   const innerRadius = starRadius + 9;
@@ -107,34 +117,37 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
 
   planets.forEach((planet, index) => {
     const orbit = orbits[index % orbitCount]!;
-    const twoColours = planet.colours.length > 1;
-    const mesh = new THREE.Mesh(
-      twoColours ? halvedSphere(1.6, planet.colours[0]!, planet.colours[1]!) : new THREE.SphereGeometry(1.6, 16, 16),
-      twoColours ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshBasicMaterial({ color: planet.colours[0] }),
-    );
+    const twoLines = planet.lines.length > 1;
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(PLANET_RADIUS, 16, 16), new THREE.MeshBasicMaterial({ color: STARLIGHT_COLOUR }));
     mesh.userData = {
       radius: orbit.radius,
       tilt: orbit.tilt,
       angle: (index / planets.length) * Math.PI * 2,
       speed: 0.25 / (1 + (index % orbitCount)),
     };
-    const tag = textSprite(planet.name, planet.colours[0]!, 26);
+    const tag = textSprite(planet.name, STARLIGHT_COLOUR, 26);
     tag.scale.multiplyScalar(0.6);
-    tag.position.set(0, 3, 0);
+    tag.position.set(0, TAG_HEIGHT_OVER_PLANET, 0);
     mesh.add(tag);
+    tags.push(tag);
     group.add(mesh);
     meshes.push(mesh);
 
     linesOf.push(
-      planet.colours.map((colour, i) => {
-        const pointCount = twoColours ? BENT_LINE_POINTS + 1 : 2;
+      planet.lines.map(({ pulseColour, pulsesFrom }, i) => {
+        const pointCount = twoLines ? BENT_LINE_POINTS + 1 : 2;
         const line = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(Array.from({ length: pointCount }, () => new THREE.Vector3())),
-          new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: 0.75 }),
+          new THREE.LineBasicMaterial({ color: STARLIGHT_COLOUR, transparent: true, opacity: 0.75 }),
         );
         group.add(line);
         lines.push(line);
-        lineInfo.push({ planet: index, bend: twoColours ? (i === 0 ? 1 : -1) : 0, midpoint: new THREE.Vector3() });
+        const pulses = Array.from({ length: PULSES_PER_LINE }, () => {
+          const pulse = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 8), new THREE.MeshBasicMaterial({ color: pulseColour }));
+          group.add(pulse);
+          return pulse;
+        });
+        lineInfo.push({ planet: index, bend: twoLines ? (i === 0 ? 1 : -1) : 0, midpoint: new THREE.Vector3(), pulsesFrom, pulses });
         return lines.length - 1;
       }),
     );
@@ -144,10 +157,11 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
   const toCamera = new THREE.Vector3();
   const side = new THREE.Vector3();
   const control = new THREE.Vector3();
-  const facing = new THREE.Quaternion();
   const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(), control, new THREE.Vector3());
+  const outerOrbit = orbits[orbits.length - 1]!;
   const solarSystem: SolarSystem = {
     group,
+    reach: outerOrbit.radius + TAG_HEIGHT_OVER_PLANET + PLANET_RADIUS,
     planetAt(ray) {
       const planetHit = ray.intersectObjects(meshes, false)[0];
       if (planetHit) return meshes.indexOf(planetHit.object as THREE.Mesh);
@@ -163,30 +177,33 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
     lineMidpoint(index, line = 0) {
       return group.localToWorld(lineInfo[linesOf[index]![line]!]!.midpoint.clone());
     },
+    pulsesStartAt(index, line) {
+      return lineInfo[linesOf[index]![line]!]!.pulsesFrom;
+    },
     update(seconds, camera) {
-      // Where the camera is, seen from the star: bent lines bend sideways to it, and halved spheres face it.
       if (camera) group.worldToLocal(camera.getWorldPosition(toCamera));
       else toCamera.set(0, 0, 1);
       meshes.forEach((mesh, index) => {
         const { radius, tilt, angle, speed } = mesh.userData as { radius: number; tilt: number; angle: number; speed: number };
         const a = angle + seconds * speed;
         mesh.position.set(Math.cos(a) * radius, 0, Math.sin(a) * radius).applyAxisAngle(axis, tilt);
-        if (camera && mesh.material instanceof THREE.MeshBasicMaterial && mesh.material.vertexColors) {
-          mesh.quaternion.copy(group.getWorldQuaternion(facing).invert().multiply(camera.getWorldQuaternion(new THREE.Quaternion())));
-        }
         side.crossVectors(mesh.position, toCamera).normalize();
         for (const lineIndex of linesOf[index]!) {
           const info = lineInfo[lineIndex]!;
           const positions = lines[lineIndex]!.geometry.attributes.position!;
+          control.copy(mesh.position).multiplyScalar(0.5);
+          if (info.bend !== 0) control.addScaledVector(side, BEND_OF_TWO_LINES * info.bend);
+          curve.v2.copy(mesh.position);
           if (info.bend === 0) {
             positions.setXYZ(1, mesh.position.x, mesh.position.y, mesh.position.z);
-            info.midpoint.copy(mesh.position).multiplyScalar(0.5);
           } else {
-            control.copy(mesh.position).multiplyScalar(0.5).addScaledVector(side, BEND * info.bend);
-            curve.v2.copy(mesh.position);
             curve.getPoints(BENT_LINE_POINTS).forEach((point, i) => positions.setXYZ(i, point.x, point.y, point.z));
-            curve.getPoint(0.5, info.midpoint);
           }
+          curve.getPoint(0.5, info.midpoint);
+          info.pulses.forEach((pulse, i) => {
+            const along = (seconds / PULSE_SECONDS_END_TO_END + i / PULSES_PER_LINE) % 1;
+            curve.getPoint(info.pulsesFrom === "star" ? along : 1 - along, pulse.position);
+          });
           positions.needsUpdate = true;
           lines[lineIndex]!.geometry.computeBoundingSphere();
         }
@@ -194,6 +211,16 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
     },
     highlight(index) {
       meshes.forEach((mesh, i) => mesh.scale.setScalar(i === index ? 2.2 : 1));
+    },
+    look(index) {
+      return {
+        planet: hexColourOf(meshes[index]!.material),
+        tag: textColourOf(tags[index]!),
+        lines: linesOf[index]!.map((lineIndex) => ({
+          line: hexColourOf(lines[lineIndex]!.material),
+          pulses: hexColourOf(lineInfo[lineIndex]!.pulses[0]!.material),
+        })),
+      };
     },
     dispose() {
       group.removeFromParent();
@@ -212,19 +239,9 @@ export function buildSolarSystem(planets: Array<{ name: string; colours: string[
   return solarSystem;
 }
 
-/** A sphere coloured `left` where x < 0 and `right` where x > 0, with a sharp edge between the halves. */
-function halvedSphere(radius: number, left: string, right: string): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(radius, 16, 16).toNonIndexed();
-  const positions = geometry.attributes.position!;
-  const colours = new Float32Array(positions.count * 3);
-  const [leftColour, rightColour] = [new THREE.Color(left), new THREE.Color(right)];
-  for (let triangle = 0; triangle < positions.count; triangle += 3) {
-    const centreX = positions.getX(triangle) + positions.getX(triangle + 1) + positions.getX(triangle + 2);
-    const colour = centreX < 0 ? leftColour : rightColour;
-    for (let corner = triangle; corner < triangle + 3; corner++) colour.toArray(colours, corner * 3);
-  }
-  geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
-  return geometry;
+function hexColourOf(material: THREE.Material | THREE.Material[]): string {
+  const single = (Array.isArray(material) ? material[0] : material) as THREE.MeshBasicMaterial | THREE.LineBasicMaterial;
+  return `#${single.color.getHexString()}`;
 }
 
 /** A name tag in 3D, drawn on a canvas (so it is always plain text) and always on top. */
@@ -247,5 +264,10 @@ export function textSprite(text: string, colour: string, px = 28): THREE.Sprite 
   const height = 4;
   sprite.scale.set((height * width) / canvas.height, height, 1);
   sprite.renderOrder = 10;
+  sprite.userData.textColour = String(context.fillStyle);
   return sprite;
+}
+
+function textColourOf(tag: THREE.Sprite): string {
+  return String(tag.userData.textColour);
 }

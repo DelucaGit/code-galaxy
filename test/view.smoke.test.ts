@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { chromium, type Browser } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { Galaxy } from "../src/galaxy.js";
 import { startGalaxyServer, type GalaxyServer } from "../src/server.js";
-import { DIRECTION_COLOURS, FOLDER_PALETTE } from "../src/view/colours.js";
+import { DIRECTION_COLOURS, SPACE_COLOUR, STARLIGHT_COLOUR, SUN_COLOURS } from "../src/view/colours.js";
 import type { ScreenPoint, SmokeTestHooks } from "../src/view/smoke-test-hooks.js";
-import { STAR_KIND_STYLE } from "../src/view/star-kind-style.js";
 import { createFixtureProject } from "./fixture.js";
 
 /** The few browser style calls the legend checks need (this project typechecks without the DOM lib). */
@@ -111,14 +110,13 @@ beforeAll(async () => {
   execFileSync(process.execPath, ["scripts/build-view.mjs"], { stdio: "inherit" });
   server = await startGalaxyServer(smallGalaxy, join(process.cwd(), "dist", "view"), { codebaseRoot: project.root });
   browser = await launchBrowser();
-}, 60_000);
+});
 
 afterAll(async () => {
   await browser?.close();
   await server?.close();
   project.cleanup();
-  // Closing a software-rendered browser can take over 10 s while the rest of the suite runs at the same time.
-}, 30_000);
+});
 
 describe("galaxy view (smoke)", () => {
   it("loads a small galaxy from the local server only, without console errors", async (context) => {
@@ -145,13 +143,15 @@ describe("galaxy view (smoke)", () => {
     const legend = page.locator("#legend");
     const legendEntries = legend.locator(".legend-entry");
     expect(await legendEntries.allTextContents()).toEqual([
-      "Folder colour: stars in the same folder share a colour; it only groups files",
-      "Entry point: larger, warm yellow",
-      "Test star: smaller, grey-blue",
-      "Neighbour galaxy: violet and faint, at the outskirts",
-      "Gold planet: a file the selected star uses",
-      "Blue planet: a file that uses the selected star",
-      "Half gold, half blue planet: both (an import cycle)",
+      "Star: a file, shining white",
+      "Sun: the main entry point, a large glowing sun with a corona",
+      "Entry point: a larger white star",
+      "Test star: a smaller white star",
+      "Neighbour galaxy: faint white stars at the outskirts",
+      "Planet: a white star orbiting the selected star, on a white line",
+      "Gold pulses: data flowing in from a file the selected star uses",
+      "Blue pulses: data flowing out to a file that uses the selected star",
+      "Gold and blue pulses: both ways (an import cycle)",
       "Lit-up code lines: gold for import lines, blue for used exports",
     ]);
     // Each swatch is in the exact colour the view draws: the same constants, compared as the browser computes them.
@@ -169,10 +169,12 @@ describe("galaxy view (smoke)", () => {
       }, colours);
     const { uses, "used-by": usedBy } = DIRECTION_COLOURS;
     const expectedSwatches = [
-      [...FOLDER_PALETTE],
-      [STAR_KIND_STYLE["entry-point"].colour!],
-      [STAR_KIND_STYLE["test-star"].colour!],
-      [STAR_KIND_STYLE["neighbour-galaxy"].colour!],
+      [STARLIGHT_COLOUR],
+      [SUN_COLOURS.surface, SUN_COLOURS.corona],
+      [STARLIGHT_COLOUR],
+      [STARLIGHT_COLOUR],
+      [STARLIGHT_COLOUR],
+      [STARLIGHT_COLOUR],
       [uses],
       [usedBy],
       [uses, usedBy],
@@ -197,6 +199,21 @@ describe("galaxy view (smoke)", () => {
         return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
       }, name);
     expect([await cssVar("--uses"), await cssVar("--used-by")]).toEqual([uses, usedBy]);
+    expect(await cssVar("--bg"), "the page around the galaxy is space black").toBe(SPACE_COLOUR);
+    const emptySpace = { x: (page.viewportSize()?.width ?? 1280) - 3, y: 300, width: 1, height: 1 };
+    const emptySpacePixel = await page.evaluate(async (png) => {
+      const browser = globalThis as unknown as {
+        createImageBitmap: (blob: Blob) => Promise<unknown>;
+        OffscreenCanvas: new (width: number, height: number) => {
+          getContext: (kind: "2d") => { drawImage: (image: unknown, x: number, y: number) => void; getImageData: (x: number, y: number, width: number, height: number) => { data: Uint8ClampedArray } } | null;
+        };
+      };
+      const image = await browser.createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const context = new browser.OffscreenCanvas(1, 1).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, (await page.screenshot({ clip: emptySpace })).toString("base64"));
+    expect(emptySpacePixel, "empty space in the galaxy is pure black").toEqual([0, 0, 0]);
     // It can be collapsed and opened again.
     const legendToggle = legend.getByRole("button", { name: "Colours" });
     expect(await legendToggle.getAttribute("aria-expanded")).toBe("true");
@@ -217,6 +234,8 @@ describe("galaxy view (smoke)", () => {
     await page.getByLabel("Show neighbour galaxies").check();
     expect(await page.getAttribute("body", "data-visible-stars")).toBe("5");
 
+    expect(await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).loosePointsInScene())).toBe(0);
+
     // The neighbour galaxy sits further out than any of the codebase's own stars.
     const positions = await page.evaluate(() =>
       (globalThis as unknown as SmokeTestHooks).starPositions(),
@@ -230,6 +249,24 @@ describe("galaxy view (smoke)", () => {
     // A star grows with its number of connections: Button.tsx has 4, math.ts 3 (both are plain stars).
     const starSize = (id: string) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starSize(id), id);
     expect(await starSize("src/components/Button.tsx")).toBeGreaterThan((await starSize("src/lib/math.ts"))!);
+
+    const starLook = (id: string) => page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).starLook(id), id);
+    const looks = Object.fromEntries(
+      await Promise.all(smallGalaxy.stars.map(async (star) => [star.id, await starLook(star.id)] as const)),
+    );
+    const sun = "src/main.ts";
+    expect(looks[sun]!.look).toBe("sun");
+    for (const [id, look] of Object.entries(looks).filter(([id]) => id !== sun)) {
+      expect(look?.look, `${id} shines as starlight`).toBe("starlight");
+      expect(look?.colour, `${id} shines white`).toBe("#ffffff");
+    }
+    for (const other of smallGalaxy.stars.filter((star) => star.id !== sun)) {
+      expect(await starSize(sun), `the sun outshines ${other.id}`).toBeGreaterThan(1.5 * (await starSize(other.id))!);
+    }
+    const [testStarWithOneConnection, neighbourGalaxyWithOneConnection] = ["src/lib/math.test.ts", "pkg:react"];
+    expect(await starSize(testStarWithOneConnection), "a test star is smaller").toBeLessThan((await starSize(neighbourGalaxyWithOneConnection))!);
+    expect(looks[neighbourGalaxyWithOneConnection]!.opacity, "a neighbour galaxy is fainter").toBeLessThan(looks["src/lib/math.ts"]!.opacity);
+    expect(looks[testStarWithOneConnection]!.opacity, "a test star is as bright as a star").toBe(looks["src/lib/math.ts"]!.opacity);
 
     const midpoint = await page.evaluate(() =>
       (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(1),
@@ -294,21 +331,53 @@ describe("galaxy view (smoke)", () => {
     // Software rendering is slow, so the page can take a while to answer.
     const slow = { timeout: 10_000 };
 
+    /** The star the camera orbits around, once the orbit centre has caught up with it (null until then). */
+    const orbitStar = () =>
+      page.evaluate(() => {
+        const hooks = globalThis as unknown as SmokeTestHooks;
+        const { starId, x, y, z } = hooks.orbitTarget();
+        const star = starId ? hooks.starPositions()[starId] : undefined;
+        return star && Math.hypot(x - star[0], y - star[1], z - star[2]) < 1 ? starId : null;
+      });
+    // With nothing selected the camera orbits around the main entry point, the sun.
+    await expect.poll(orbitStar, slow).toBe("src/main.ts");
+
     // A neighbour galaxy shows its name on hover (clickStar waits for it), but clicking it selects nothing.
     await clickStar("pkg:react", "react");
     await page.waitForTimeout(500);
     expect((await page.getAttribute("body", "data-selected-star")) ?? "").toBe("");
     expect(await codeView.isVisible()).toBe(false);
 
+    // How Button.tsx's connections look with nothing selected (pointer off every line): main.ts uses it (index 0),
+    // it uses math.ts (index 1), and math.ts uses it back (index 4).
+    const connectionLook = (index: number) =>
+      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionLook(index), index);
+    await page.mouse.move(30, 400, { steps: 3 });
+    const unselectedLooks = [await connectionLook(0), await connectionLook(1), await connectionLook(4)];
+    expect(unselectedLooks.map((look) => look.particles)).toEqual([0, 0, 0]);
+
     await clickStar("src/components/Button.tsx");
     await expect.poll(() => page.getAttribute("body", "data-selected-star"), slow).toBe("src/components/Button.tsx");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
-    // Planets: math.ts is used and uses Button.tsx back (an import cycle: one planet in both colours), main.ts uses it.
-    // The neighbour galaxy react is never a planet.
     expect(await planets()).toEqual([
-      { id: "src/lib/math.ts", colour: "gold and blue" },
-      { id: "src/main.ts", colour: "blue" },
+      { id: "src/lib/math.ts", direction: "both" },
+      { id: "src/main.ts", direction: "used-by" },
     ]);
+    const planetLook = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLook(id), id);
+    expect(await planetLook("src/main.ts")).toEqual({
+      planet: STARLIGHT_COLOUR,
+      tag: STARLIGHT_COLOUR,
+      lines: [{ line: STARLIGHT_COLOUR, pulses: DIRECTION_COLOURS["used-by"] }],
+    });
+    expect(await planetLook("src/lib/math.ts")).toEqual({
+      planet: STARLIGHT_COLOUR,
+      tag: STARLIGHT_COLOUR,
+      lines: [
+        { line: STARLIGHT_COLOUR, pulses: DIRECTION_COLOURS.uses },
+        { line: STARLIGHT_COLOUR, pulses: DIRECTION_COLOURS["used-by"] },
+      ],
+    });
     // The code view: a "path · kind" header and the whole file, one line element per line with its line number.
     const codeLines = codeView.locator(".code-line");
     expect(await codeView.locator(".code-header").textContent()).toContain("src/components/Button.tsx · star");
@@ -333,6 +402,8 @@ describe("galaxy view (smoke)", () => {
 
     // The code view is about 45% of the window wide, and the selected star is not hidden behind it.
     await page.waitForTimeout(1300); // fly-in
+    // The camera orbits around the selected star.
+    await expect.poll(orbitStar, slow).toBe("src/components/Button.tsx");
     const star = (await starOnScreen("src/components/Button.tsx"))!;
     const codeViewBox = (await codeView.boundingBox())!;
     expect(codeViewBox.width / 1280).toBeGreaterThan(0.4);
@@ -381,10 +452,6 @@ describe("galaxy view (smoke)", () => {
         } | null;
       };
     };
-    /**
-     * The pixels in a small square around a point: the brightest red and blue, and how many bright pixels are gold
-     * and how many blue. Counting pixels (not just the brightest one) keeps passing particles from deciding it.
-     */
     const coloursAround = async (point: ScreenPoint, size: number) => {
       const half = Math.floor(size / 2);
       const clip = { x: point.x - half, y: point.y - half, width: size, height: size };
@@ -399,18 +466,19 @@ describe("galaxy view (smoke)", () => {
         let brightestBlue = 0;
         let gold = 0;
         let blue = 0;
+        let white = 0;
         for (let i = 0; i < pixels.length; i += 4) {
           const [r, b] = [pixels[i]!, pixels[i + 2]!];
           brightestRed = Math.max(brightestRed, r);
           brightestBlue = Math.max(brightestBlue, b);
           if (Math.max(r, b) < 150) continue;
-          if (r > b) gold++;
-          else blue++;
+          if (r - b > 50) gold++;
+          else if (b - r > 50) blue++;
+          else white++;
         }
-        return { brightestRed, brightestBlue, gold, blue };
+        return { brightestRed, brightestBlue, gold, blue, white };
       }, (await page.screenshot({ clip })).toString("base64"));
     };
-    /** Planets keep orbiting, so keep sampling until `isSo` holds for the sample. */
     const sampleUntil = async (
       pointOf: () => Promise<ScreenPoint | null>,
       size: number,
@@ -427,29 +495,28 @@ describe("galaxy view (smoke)", () => {
     const isBlue = (sample: { brightestBlue: number; gold: number; blue: number }) => sample.brightestBlue > 200 && sample.blue > sample.gold;
     await page.mouse.move(30, 400, { steps: 3 });
 
-    // The selected star's connections light up, near full brightness, not faint. math.ts also uses Button.tsx back
-    // (an import cycle), so its two connections are bent apart: the gold one (Button.tsx uses math.ts, index 1)
-    // and the blue one (math.ts uses Button.tsx, index 4) are both visible.
-    const connectionMidpoint = (index: number) =>
-      page.evaluate((index) => (globalThis as unknown as SmokeTestHooks).connectionMidpointOnScreen(index), index);
-    const [goldConnection, blueConnection] = [await connectionMidpoint(1), await connectionMidpoint(4)];
-    expect(Math.hypot(goldConnection.x - blueConnection.x, goldConnection.y - blueConnection.y)).toBeGreaterThan(8);
-    expect(isGold(await coloursAround(goldConnection, 9))).toBe(true);
-    expect(isBlue(await coloursAround(blueConnection, 9))).toBe(true);
-    // The same for the planet math.ts: a gold line and a blue line from the selected star, bent apart, and a sphere
-    // that is half gold and half blue.
-    const planetLine = async (colour: "gold" | "blue") =>
+    // Only planets: the selected star's connections to the far stars keep the faint look they have with nothing
+    // selected (no gold or blue, no particles), so nothing points at the far stars.
+    expect([await connectionLook(0), await connectionLook(1), await connectionLook(4)]).toEqual(unselectedLooks);
+    const pulsesStartAt = (id: string) =>
+      page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLinePulsesStartAt(id), id);
+    expect(await pulsesStartAt("src/main.ts")).toEqual([{ pulses: "blue", startsAt: "star" }]);
+    expect(await pulsesStartAt("src/lib/math.ts")).toEqual([
+      { pulses: "gold", startsAt: "planet" },
+      { pulses: "blue", startsAt: "star" },
+    ]);
+    const planetLine = async (pulses: "gold" | "blue") =>
       (await page.evaluate((id) => (globalThis as unknown as SmokeTestHooks).planetLineMidpointsOnScreen(id), "src/lib/math.ts"))
-        .find((line) => line.colour === colour)?.point ?? null;
+        .find((line) => line.pulses === pulses)?.point ?? null;
     const [goldLine, blueLine] = [(await planetLine("gold"))!, (await planetLine("blue"))!];
     expect(Math.hypot(goldLine.x - blueLine.x, goldLine.y - blueLine.y)).toBeGreaterThan(8);
-    await sampleUntil(() => planetLine("gold"), 7, isGold, "the gold line to math.ts");
-    await sampleUntil(() => planetLine("blue"), 7, isBlue, "the blue line to math.ts");
+    await sampleUntil(() => planetLine("gold"), 7, isGold, "gold pulses on a line to math.ts");
+    await sampleUntil(() => planetLine("blue"), 7, isBlue, "blue pulses on a line to math.ts");
     await sampleUntil(
       () => planetOnScreen("src/lib/math.ts"),
       12,
-      (sample) => sample.gold >= 15 && sample.blue >= 15,
-      "a gold and blue planet math.ts",
+      (sample) => sample.white >= 30 && sample.white > 3 * (sample.gold + sample.blue),
+      "a white planet math.ts",
     );
 
     // Hovering the line to a planet shows the data flow of the connection, both ways for an import cycle, as text,
@@ -506,8 +573,8 @@ describe("galaxy view (smoke)", () => {
     await expect.poll(() => codeLines.nth(1).textContent(), slow).toContain("export const add");
     expect(await codeLines.count()).toBe(3);
     expect(await planets()).toEqual([
-      { id: "src/components/Button.tsx", colour: "gold and blue" },
-      { id: "src/lib/math.test.ts", colour: "blue" },
+      { id: "src/components/Button.tsx", direction: "both" },
+      { id: "src/lib/math.test.ts", direction: "used-by" },
     ]);
 
     // Test stars are planets only while "Show test stars" is on.
@@ -525,7 +592,7 @@ describe("galaxy view (smoke)", () => {
     await showTestStars.focus();
     await page.keyboard.press("Space");
     expect(await showTestStars.isChecked()).toBe(false);
-    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", colour: "gold and blue" }]);
+    expect(await planets()).toEqual([{ id: "src/components/Button.tsx", direction: "both" }]);
     await expect.poll(highlightedCodeLines, slow).toEqual([]);
     await page.getByLabel("Show test stars").check();
     expect((await planets()).map((planet) => planet.id)).toContain("src/lib/math.test.ts");
@@ -533,12 +600,16 @@ describe("galaxy view (smoke)", () => {
     await page.keyboard.press("Escape");
     await expect.poll(() => codeView.isVisible(), slow).toBe(false);
     expect(await page.getAttribute("body", "data-selected-star")).toBe("");
+    // Back to orbiting around the sun.
+    await expect.poll(orbitStar, slow).toBe("src/main.ts");
 
     // A plain gold planet (no import cycle), hovered on its sphere, lights up only the import of it: line 81 of
     // main.ts, which is below the fold, so the code scrolls to it.
     await clickStar("src/main.ts");
     await expect.poll(() => codeView.isVisible(), slow).toBe(true);
     await expect.poll(() => codeLines.count(), slow).toBe(83);
+    // The pulses on its line move inward, from the gold planet Button.tsx to main.ts.
+    expect(await pulsesStartAt("src/components/Button.tsx")).toEqual([{ pulses: "gold", startsAt: "planet" }]);
     const importLine = codeLines.nth(80);
     const isInView = async () => {
       const line = (await importLine.boundingBox())!;
@@ -576,4 +647,109 @@ describe("galaxy view (smoke)", () => {
     expect(foreignRequests).toEqual([]);
     await page.close();
   }, 120_000);
+
+  it("shows only the sun's name when the pointer is on its disc, not on the faint corona around it", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(server.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.waitForTimeout(1000);
+    const sun = "src/main.ts";
+    const hoveredNameAt = async (offsetOverSize: number) => {
+      const { centre, size } = await page.evaluate((id) => {
+        const hooks = globalThis as unknown as SmokeTestHooks;
+        return { centre: hooks.starOnScreen(id)!, size: hooks.starSizeOnScreen(id)! };
+      }, sun);
+      const offset = offsetOverSize * size;
+      await page.mouse.move(30, 400, { steps: 2 });
+      await page.mouse.move(centre.x + offset, centre.y + offset, { steps: 4 });
+      await page.waitForTimeout(300);
+      return ((await page.textContent(".float-tooltip-kap")) ?? "").trim();
+    };
+    await expect.poll(() => hoveredNameAt(0), { timeout: 10_000 }).toBe("main.ts");
+    const faintCoronaOffsetOverSize = 0.3;
+    for (let sample = 0; sample < 5; sample++) {
+      expect(await hoveredNameAt(faintCoronaOffsetOverSize), "the transparent part of the sun's square").not.toBe("main.ts");
+    }
+  }, 60_000);
+
+  it("draws a sun even when it is the only star", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const loneSun = await serveGalaxy(
+      { codebase: "lone-sun", stars: [{ id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] }], connections: [] },
+      { "src/main.ts": "console.log(1);\n" },
+    );
+    onTestFinished(loneSun.close);
+    const page = await browser!.newPage();
+    onTestFinished(() => page.close());
+    await page.goto(loneSun.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    const hooks = await page.evaluate(() => {
+      const hooks = globalThis as unknown as SmokeTestHooks;
+      return { look: hooks.starLook("src/main.ts")?.look, size: hooks.starSize("src/main.ts") };
+    });
+    expect(hooks.look).toBe("sun");
+    expect(hooks.size, "the sun is at least as large as an entry point's starlight").toBeGreaterThanOrEqual(2 * 1.3 * 1.9);
+  }, 60_000);
+
+  it("keeps every planet of a large sun on screen after flying in to it", async (context) => {
+    if (skipReason) return context.skip(skipReason);
+    const planetIds = ["a", "b", "c", "d", "e", "f"].map((name) => `src/${name}.ts`);
+    const connection = (from: string, to: string) => ({ from, to, dataFlow: [], importLines: [{ start: 1, end: 1 }], usedExportLines: [{ start: 1, end: 1 }] });
+    const largeSun = await serveGalaxy(
+      {
+        codebase: "large-sun",
+        stars: [
+          { id: "src/main.ts", folder: "src", kind: "entry-point", alsoUses: [] },
+          ...planetIds.map((id) => ({ id, folder: "src", kind: "star" as const, alsoUses: [] })),
+        ],
+        connections: [
+          ...planetIds.map((id) => connection("src/main.ts", id)),
+          ...planetIds.slice(1).map((id) => connection("src/a.ts", id)),
+        ],
+      },
+      Object.fromEntries(["src/main.ts", ...planetIds].map((id) => [id, "export const x = 1;\n"])),
+    );
+    onTestFinished(largeSun.close);
+    const page = await browser!.newPage({ viewport: { width: 1280, height: 800 } });
+    onTestFinished(() => page.close());
+    await page.goto(largeSun.url);
+    await page.waitForSelector("body[data-galaxy=ready]", { timeout: 20_000 });
+    await page.waitForTimeout(1000);
+    for (let attempt = 0; attempt < 20 && (await page.getAttribute("body", "data-selected-star")) !== "src/main.ts"; attempt++) {
+      const centre = (await page.evaluate(() => (globalThis as unknown as SmokeTestHooks).starOnScreen("src/main.ts")))!;
+      await page.mouse.move(centre.x - 4, centre.y - 4);
+      await page.mouse.move(centre.x, centre.y, { steps: 4 });
+      await page.waitForTimeout(250);
+      await page.mouse.click(centre.x, centre.y);
+      await page.waitForTimeout(250);
+    }
+    expect(await page.getAttribute("body", "data-selected-star")).toBe("src/main.ts");
+    await page.waitForTimeout(1500);
+    const codeViewLeft = (await page.locator("#code-view").boundingBox())!.x;
+    const planetsOffScreen = await page.evaluate(
+      ({ ids, right }) => {
+        const hooks = globalThis as unknown as SmokeTestHooks;
+        return ids.filter((id) => {
+          const point = hooks.planetOnScreen(id)!;
+          return point.x < 0 || point.x > right || point.y < 0 || point.y > 800;
+        });
+      },
+      { ids: planetIds, right: codeViewLeft },
+    );
+    expect(planetsOffScreen, "planets outside the 3D area").toEqual([]);
+  }, 60_000);
 });
+
+async function serveGalaxy(galaxy: Galaxy, files: Record<string, string>): Promise<{ url: string; close: () => Promise<void> }> {
+  const codebase = createFixtureProject(files);
+  const galaxyServer = await startGalaxyServer(galaxy, join(process.cwd(), "dist", "view"), { codebaseRoot: codebase.root });
+  return {
+    url: galaxyServer.url,
+    close: async () => {
+      await galaxyServer.close();
+      codebase.cleanup();
+    },
+  };
+}
